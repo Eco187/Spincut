@@ -3,6 +3,10 @@ on:
   workflow_dispatch:
 jobs:
   ping:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-13, macos-14]
+    runs-on: ${{ matrix.os }}
     steps:
-      - run: echo "actions works"
+      - run: echo "actions works on ${{ matrix.os }}"
