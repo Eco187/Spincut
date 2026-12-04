@@ -1,6 +1,26 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Only ever read to prefill the guest's number; the booth operator can
+         always type it, so a denial degrades rather than blocks. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
+
+    <!-- Publishing to DCIM goes through MediaStore on API 29+, which needs no
+         storage permission at all. WRITE_EXTERNAL_STORAGE only matters below
+         that, hence maxSdkVersion. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!-- Android 11+ requires the target package to be visible before an
+         explicit ACTION_SEND to WhatsApp will resolve. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
 
     <!-- Recording is the product, so the camera is a hard requirement rather
          than a nice-to-have; declaring it required lets stores filter devices. -->

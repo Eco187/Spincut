@@ -1,0 +1,72 @@
+# Builds an unsigned iOS IPA on a cloud macOS runner.
+#
+# Windows cannot compile iOS: Xcode only runs on macOS. This job does the
+# compile on GitHub's macOS runner and hands back an .ipa that can be signed
+# and installed with Sideloadly + a free Apple ID (7-day builds), or with a
+# paid Apple Developer account for longer-lived installs.
+#
+# Run it from the Actions tab (workflow_dispatch) or on a push to master/main.
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main]
+    paths:
+      - 'lib/**'
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/ios-unsigned-ipa.yml'
+
+jobs:
+  build-ipa:
+    runs-on: macos-14
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Swift Package Manager
+        # The iOS project has no Podfile; Flutter plugins are wired through the
+        # generated Swift package. Without this, the build tries CocoaPods.
+        run: flutter config --enable-swift-package-manager
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze (non-blocking)
+        continue-on-error: true
+        run: flutter analyze
+
+      - name: Build iOS without signing
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/ios/iphoneos/Runner.app"
+          if [ ! -d "$APP" ]; then
+            echo "Runner.app not found at $APP" >&2
+            exit 1
+          fi
+          rm -rf build/unsigned
+          mkdir -p build/unsigned/Payload
+          cp -R "$APP" build/unsigned/Payload/Runner.app
+          (cd build/unsigned && zip -qry ../SpinCut-unsigned.ipa Payload)
+          ls -lh build/SpinCut-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpinCut-unsigned-ipa
+          path: build/SpinCut-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

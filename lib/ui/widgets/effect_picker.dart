@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../edit_plan/effects.dart';
+import 'motion_preview.dart';
+import '../theme/spin_theme.dart';
 
 /// Effect chips grouped by category.
 ///
@@ -26,7 +28,9 @@ class EffectPicker extends StatelessWidget {
     // if a remote feed arrives sorted differently.
     final categories = <EffectCategory>[];
     for (final option in catalogue) {
-      if (!categories.contains(option.category)) categories.add(option.category);
+      if (!categories.contains(option.category)) {
+        categories.add(option.category);
+      }
     }
 
     return Column(
@@ -38,6 +42,14 @@ class EffectPicker extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (category == EffectCategory.motion) ...[
+                  MotionPreview(
+                    option:
+                        selection[category] ??
+                        catalogue.firstWhere((o) => o.category == category),
+                  ),
+                  const SizedBox(height: 2),
+                ],
                 Text(
                   _categoryLabel(category),
                   style: const TextStyle(
@@ -52,21 +64,23 @@ class EffectPicker extends StatelessWidget {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final option in catalogue.where((o) => o.category == category))
+                      for (final option in catalogue.where(
+                        (o) => o.category == category,
+                      ))
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
                             label: Text(_chipLabel(option)),
                             selected: selection[category]?.id == option.id,
                             onSelected: (_) => _toggle(category, option),
-                            backgroundColor: const Color(0xFF1B1D22),
-                            selectedColor: const Color(0xFFB8F36B),
+                            backgroundColor: SpinColors.surfaceAlt,
+                            selectedColor: SpinColors.lime,
                             labelStyle: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
                               color: selection[category]?.id == option.id
-                                  ? const Color(0xFF101114)
+                                  ? SpinColors.ink
                                   : Colors.white,
                             ),
                             shape: RoundedRectangleBorder(

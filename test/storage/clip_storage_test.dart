@@ -26,8 +26,7 @@ class _FakePathProvider extends PathProviderPlatform {
   @override
   Future<List<String>?> getExternalStoragePaths({
     StorageDirectory? type,
-  }) async =>
-      [];
+  }) async => [];
 
   @override
   Future<String?> getApplicationSupportPath() async => '$temp/support';
@@ -55,6 +54,42 @@ void main() {
       expect(renders, endsWith('Renders'));
       expect(clips, startsWith('/tmp/spincut-test/external'));
       expect(clips, isNot(contains('cache')));
+    });
+
+    test('purges guest media but keeps event music and logos', () async {
+      final root = await Directory.systemTemp.createTemp('spincut-purge');
+      PathProviderPlatform.instance = _FakePathProvider(root.path);
+      try {
+        final base = await ClipStorage.rootPath();
+        final sep = Platform.pathSeparator;
+        for (final name in [
+          'Clips',
+          'Renders',
+          'Thumbnails',
+          'Music',
+          'Overlays',
+        ]) {
+          await Directory('$base$sep$name').create(recursive: true);
+          await File('$base$sep$name${sep}keep-or-delete.bin')
+              .writeAsBytes([1]);
+        }
+
+        await ClipStorage.purgeGuestMedia();
+
+        for (final name in ['Clips', 'Renders', 'Thumbnails']) {
+          expect(Directory('$base$sep$name').listSync(), isEmpty);
+        }
+        expect(
+          File('$base${sep}Music${sep}keep-or-delete.bin').existsSync(),
+          isTrue,
+        );
+        expect(
+          File('$base${sep}Overlays${sep}keep-or-delete.bin').existsSync(),
+          isTrue,
+        );
+      } finally {
+        if (root.existsSync()) root.deleteSync(recursive: true);
+      }
     });
 
     test('recentFiles tolerates a folder that does not exist yet', () async {

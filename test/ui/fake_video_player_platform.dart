@@ -7,7 +7,8 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 /// playback state. Registered as `VideoPlayerPlatform.instance`, which lets the
 /// editor screen keep its production player wiring under test.
 class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
-  final Map<int, StreamController<VideoEvent>> _streams = <int, StreamController<VideoEvent>>{};
+  final Map<int, StreamController<VideoEvent>> _streams =
+      <int, StreamController<VideoEvent>>{};
   final Map<int, bool> _playing = <int, bool>{};
   final Set<int> _looping = <int>{};
   int _nextId = 1;
@@ -112,5 +113,6 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   Future<void> setAllowBackgroundPlayback(bool allowBackgroundPlayback) async {}
 
   @override
-  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox.shrink();
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const SizedBox.shrink();
 }

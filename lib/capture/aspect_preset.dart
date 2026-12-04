@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+/// Clip length targets offered when planning an event. The recorder stops on
+/// its own at whichever comes first — this pick or the product limit — so a
+/// clip never needs hand-stopping.
+const List<int> kLengthChoiceSeconds = [6, 12, 15];
+
 /// A share target shape: the ratio drawn as guides on the viewfinder and the
 /// pixel size handed to the renderer as an [EditPlan] output.
 ///
@@ -17,9 +22,9 @@ class AspectPreset {
 
   /// No crop — keep whatever the sensor produced.
   const AspectPreset.noCrop({required this.id, required this.label})
-      : width = null,
-        height = null,
-        longEdge = 1920;
+    : width = null,
+      height = null,
+      longEdge = 1920;
 
   final String id;
   final String label;
@@ -53,7 +58,10 @@ class AspectPreset {
     return (rounded - (rounded % 2)).toDouble();
   }
 
-  static const AspectPreset free = AspectPreset.noCrop(id: 'free', label: 'FREE');
+  static const AspectPreset free = AspectPreset.noCrop(
+    id: 'free',
+    label: 'FREE',
+  );
 
   /// The product default: matches EditPlan's 1080x1920 output.
   static const AspectPreset full = AspectPreset(

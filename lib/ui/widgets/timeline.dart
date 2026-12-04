@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/spin_theme.dart';
+
 /// Horizontal trim strip: drag either edge to set the selection, tap anywhere
 /// else to scrub the preview inside it.
 class Timeline extends StatelessWidget {
@@ -11,6 +13,7 @@ class Timeline extends StatelessWidget {
     required this.positionMs,
     required this.onChanged,
     required this.onScrub,
+    this.onDragEnd,
   });
 
   final int durationMs;
@@ -19,6 +22,10 @@ class Timeline extends StatelessWidget {
   final int positionMs;
   final void Function(double startFraction, double endFraction) onChanged;
   final void Function(int milliseconds) onScrub;
+
+  /// Fires when a trim handle is released, so the caller can treat one drag as
+  /// a single edit instead of reacting to every intermediate selection.
+  final VoidCallback? onDragEnd;
 
   static const double _height = 76;
   static const double _handleWidth = 22;
@@ -72,7 +79,7 @@ class Timeline extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: ColoredBox(
-                      color: const Color(0xFF1B1D22),
+                      color: SpinColors.surfaceAlt,
                       child: CustomPaint(painter: _TicksPainter()),
                     ),
                   ),
@@ -114,13 +121,12 @@ class Timeline extends StatelessWidget {
                 top: _insets.top,
                 bottom: _insets.bottom,
                 child: _HandleDragger(
+                  onEnd: onDragEnd,
                   // Accumulating deltas from the edge's own fraction makes the
                   // grab point irrelevant: grabbing the middle of a wide handle
                   // must not jump the selection by half its width.
-                  onDrag: (dx) => onChanged(
-                    (_start + dx / width).clamp(0.0, _end),
-                    _end,
-                  ),
+                  onDrag: (dx) =>
+                      onChanged((_start + dx / width).clamp(0.0, _end), _end),
                 ),
               ),
               Positioned(
@@ -128,10 +134,9 @@ class Timeline extends StatelessWidget {
                 top: _insets.top,
                 bottom: _insets.bottom,
                 child: _HandleDragger(
-                  onDrag: (dx) => onChanged(
-                    _start,
-                    (_end + dx / width).clamp(_start, 1.0),
-                  ),
+                  onEnd: onDragEnd,
+                  onDrag: (dx) =>
+                      onChanged(_start, (_end + dx / width).clamp(_start, 1.0)),
                 ),
               ),
             ],
@@ -145,16 +150,19 @@ class Timeline extends StatelessWidget {
 /// A trim edge with a generous grab area: the handle plus a margin, so the
 /// touch target stays usable on a phone even though the bar is thin.
 class _HandleDragger extends StatelessWidget {
-  const _HandleDragger({required this.onDrag});
+  const _HandleDragger({required this.onDrag, this.onEnd});
 
   /// Called with the horizontal distance travelled since the previous update.
   final void Function(double deltaOnStrip) onDrag;
+  final VoidCallback? onEnd;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onHorizontalDragUpdate: (event) => onDrag(event.delta.dx),
+      onHorizontalDragEnd: (_) => onEnd?.call(),
+      onHorizontalDragCancel: () => onEnd?.call(),
       child: SizedBox(
         width: Timeline._grabWidth,
         // Transparent but real: a purely empty box is skipped by the hit test,
@@ -165,11 +173,15 @@ class _HandleDragger extends StatelessWidget {
             child: Container(
               width: Timeline._handleWidth,
               decoration: BoxDecoration(
-                color: const Color(0xFFB8F36B),
+                color: SpinColors.lime,
                 borderRadius: BorderRadius.circular(4),
               ),
               child: const Center(
-                child: Icon(Icons.drag_indicator_rounded, size: 14, color: Color(0xFF101114)),
+                child: Icon(
+                  Icons.drag_indicator_rounded,
+                  size: 14,
+                  color: SpinColors.ink,
+                ),
               ),
             ),
           ),
@@ -187,8 +199,9 @@ class _Dim extends StatelessWidget {
   // the clip start, and that bleed would cover the first handle while claiming
   // no pixels to the hit test — leaving the head of the clip untrimmable.
   @override
-  Widget build(BuildContext context) =>
-      SizedBox.expand(child: ColoredBox(color: Colors.black.withValues(alpha: 0.55)));
+  Widget build(BuildContext context) => SizedBox.expand(
+    child: ColoredBox(color: Colors.black.withValues(alpha: 0.55)),
+  );
 }
 
 /// Faint second marks so the strip reads as time rather than an empty bar.

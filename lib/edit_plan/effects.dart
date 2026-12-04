@@ -7,9 +7,19 @@
 /// whole sequence — `1:2:1` and slow→fast→slow are both single picks.
 enum EffectCategory { motion }
 
-/// One pass over the trimmed range: which way it runs and how fast.
+/// One pass over part of the trimmed range: which way it runs and how fast.
+///
+/// A pass covers a slice of the selection rather than always the whole thing,
+/// because a speed ramp that replays the entire clip at each rate is not a ramp —
+/// it is the same footage repeated. `slow→fast` means "the first half slowly, the
+/// second half quickly", so the slices have to tile the selection exactly once.
 class EffectPass {
-  const EffectPass({this.reverse = false, this.speedFactor = 1.0});
+  const EffectPass({
+    this.reverse = false,
+    this.speedFactor = 1.0,
+    this.sliceStart = 0.0,
+    this.sliceEnd = 1.0,
+  });
 
   /// Constants so the catalogue can build sequences without repeating defaults.
   static const EffectPass forward = EffectPass();
@@ -19,6 +29,12 @@ class EffectPass {
 
   /// Output duration divisor for this pass. Slowing down lengthens it.
   final double speedFactor;
+
+  /// Fraction of the trimmed selection this pass begins at, inclusive.
+  final double sliceStart;
+
+  /// Fraction of the trimmed selection this pass ends at, exclusive.
+  final double sliceEnd;
 
   String get directionLabel => reverse ? 'R' : 'F';
 
@@ -33,13 +49,41 @@ class EffectPass {
   bool operator ==(Object other) =>
       other is EffectPass &&
       other.reverse == reverse &&
-      other.speedFactor == speedFactor;
+      other.speedFactor == speedFactor &&
+      other.sliceStart == sliceStart &&
+      other.sliceEnd == sliceEnd;
 
   @override
-  int get hashCode => Object.hash(reverse, speedFactor);
+  int get hashCode => Object.hash(reverse, speedFactor, sliceStart, sliceEnd);
+
+  Map<String, dynamic> toJson() => {
+    'reverse': reverse,
+    'speedFactor': speedFactor,
+    'sliceStart': sliceStart,
+    'sliceEnd': sliceEnd,
+  };
+
+  factory EffectPass.fromJson(Map<String, dynamic> json) => EffectPass(
+    reverse: json['reverse'] as bool? ?? false,
+    speedFactor: _positive(json['speedFactor'], 1.0),
+    sliceStart: _fraction(json['sliceStart'], 0.0),
+    sliceEnd: _fraction(json['sliceEnd'], 1.0),
+  );
+
+  static double _positive(Object? value, double fallback) {
+    final parsed = (value as num?)?.toDouble();
+    return parsed != null && parsed.isFinite && parsed > 0 ? parsed : fallback;
+  }
+
+  static double _fraction(Object? value, double fallback) {
+    final parsed = (value as num?)?.toDouble();
+    return parsed != null && parsed.isFinite
+        ? parsed.clamp(0.0, 1.0).toDouble()
+        : fallback;
+  }
 
   @override
-  String toString() => '$directionLabel@$speedFactor';
+  String toString() => '$directionLabel@$speedFactor[$sliceStart..$sliceEnd]';
 }
 
 /// One selectable entry in an effect catalogue.
@@ -79,18 +123,29 @@ class EffectOption {
   /// Times the selection appears in the output, before speed.
   int get passCount => passes.length;
 
-  /// How many legs need FFmpeg's `reverse` filter, which buffers a whole pass
-  /// in RAM. The renderer uses this to cap long clips.
+  /// How many legs play backwards. The renderer reverses each one in bounded
+  /// windows, so this only counts the legs that need extra processes.
   int get reverseLegs => passes.where((p) => p.reverse).length;
 
   bool get isMotion => category == EffectCategory.motion;
 
   @override
   bool operator ==(Object other) =>
-      other is EffectOption && other.id == id && other.passes == passes;
+      other is EffectOption &&
+      other.id == id &&
+      other.category == category &&
+      _samePasses(other.passes, passes);
 
   @override
-  int get hashCode => id.hashCode;
+  int get hashCode => Object.hash(id, category, Object.hashAll(passes));
+
+  static bool _samePasses(List<EffectPass> a, List<EffectPass> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
 
 const kForward = EffectOption(
@@ -136,14 +191,17 @@ const kHalfBack = EffectOption(
 );
 
 /// Slow → fast → slow across three passes: the classic "hero mode" ramp.
+///
+/// The selection is split 30 / 40 / 30 rather than evenly, so the fast middle
+/// carries the bulk of the action and both slowed ends hold the emphasis beats.
 const kHero = EffectOption(
   id: 'hero',
   label: 'Hero',
   category: EffectCategory.motion,
   passes: [
-    EffectPass(speedFactor: 0.6),
-    EffectPass(speedFactor: 1.5),
-    EffectPass(speedFactor: 0.6),
+    EffectPass(speedFactor: 0.6, sliceEnd: 0.3),
+    EffectPass(speedFactor: 1.5, sliceStart: 0.3, sliceEnd: 0.7),
+    EffectPass(speedFactor: 0.6, sliceStart: 0.7),
   ],
 );
 
@@ -152,7 +210,10 @@ const kSlowFast = EffectOption(
   id: 'slow-fast',
   label: 'Slow-Fast',
   category: EffectCategory.motion,
-  passes: [EffectPass(speedFactor: 0.6), EffectPass(speedFactor: 1.5)],
+  passes: [
+    EffectPass(speedFactor: 0.6, sliceEnd: 0.5),
+    EffectPass(speedFactor: 1.5, sliceStart: 0.5),
+  ],
 );
 
 const kSlowMotion = EffectOption(
@@ -192,13 +253,66 @@ const kDefaultEffectCatalog = <EffectOption>[
   kFastMotion,
 ];
 
+/// A named motion sequence an event can save and offer to every guest.
+class MotionTemplate {
+  const MotionTemplate({
+    required this.id,
+    required this.name,
+    required this.option,
+  });
+
+  final String id;
+  final String name;
+  final EffectOption option;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'option': {
+      'id': option.id,
+      'label': option.label,
+      'passes': option.passes.map((pass) => pass.toJson()).toList(),
+    },
+  };
+
+  factory MotionTemplate.fromJson(Map<String, dynamic> json) {
+    final optionJson = json['option'];
+    final selection = EffectSelection.fromJson({
+      EffectCategory.motion.name: optionJson is Map<String, dynamic>
+          ? optionJson
+          : json,
+    });
+    final fallbackId = json['id'] as String? ?? 'saved-motion';
+    final name = (json['name'] as String?)?.trim();
+    return MotionTemplate(
+      id: fallbackId.isEmpty ? 'saved-motion' : fallbackId,
+      name: name == null || name.isEmpty ? 'Saved motion' : name,
+      option: selection[EffectCategory.motion] ?? kBoomerang,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is MotionTemplate &&
+      other.id == id &&
+      other.name == name &&
+      other.option == option;
+
+  @override
+  int get hashCode => Object.hash(id, name, option);
+}
+
 /// The chosen effect. Empty means "the renderer's default motion".
 class EffectSelection {
-  const EffectSelection([this._byCategory = const <EffectCategory, EffectOption>{}]);
+  const EffectSelection([
+    this._byCategory = const <EffectCategory, EffectOption>{},
+  ]);
 
   final Map<EffectCategory, EffectOption> _byCategory;
 
-  static const EffectSelection none = EffectSelection(<EffectCategory, EffectOption>{});
+  static const EffectSelection none = EffectSelection(
+    <EffectCategory, EffectOption>{},
+  );
 
   factory EffectSelection.of(Iterable<EffectOption> options) {
     final map = <EffectCategory, EffectOption>{};
@@ -211,7 +325,8 @@ class EffectSelection {
   EffectOption? operator [](EffectCategory category) => _byCategory[category];
 
   /// The raw picks, for building an updated selection without losing entries.
-  Map<EffectCategory, EffectOption> get byCategory => Map.unmodifiable(_byCategory);
+  Map<EffectCategory, EffectOption> get byCategory =>
+      Map.unmodifiable(_byCategory);
 
   /// The chosen sequence, or a plain boomerang when nothing was picked.
   List<EffectPass> get passes =>
@@ -224,7 +339,9 @@ class EffectSelection {
   /// True when every pass plays forwards at 1x, so the renderer can skip the
   /// split/concat graph entirely.
   bool get isPlainForward =>
-      passCount == 1 && !passes.first.reverse && passes.first.speedFactor == 1.0;
+      passCount == 1 &&
+      !passes.first.reverse &&
+      passes.first.speedFactor == 1.0;
 
   /// The average rate across passes. Only meaningful for validation and rough
   /// display; per-pass factors are what the renderer actually applies.
@@ -240,11 +357,56 @@ class EffectSelection {
 
   bool get isEmpty => _byCategory.isEmpty;
 
+  Map<String, dynamic> toJson() => {
+    for (final entry in _byCategory.entries)
+      entry.key.name: {
+        'id': entry.value.id,
+        'label': entry.value.label,
+        'passes': entry.value.passes.map((p) => p.toJson()).toList(),
+      },
+  };
+
+  factory EffectSelection.fromJson(Map<String, dynamic>? json) {
+    final selection = <EffectCategory, EffectOption>{};
+    for (final entry in (json ?? const {}).entries) {
+      final matchingCategories = EffectCategory.values.where(
+        (value) => value.name == entry.key,
+      );
+      final category = matchingCategories.isEmpty
+          ? null
+          : matchingCategories.first;
+      if (category == null || entry.value is! Map) continue;
+      final value = Map<String, dynamic>.from(entry.value as Map);
+      final passes = value['passes'];
+      final parsedPasses = passes is List
+          ? passes
+                .whereType<Map>()
+                .map((p) => EffectPass.fromJson(Map<String, dynamic>.from(p)))
+                .toList(growable: false)
+          : const <EffectPass>[];
+      if (parsedPasses.isEmpty) continue;
+      final id = value['id'] as String? ?? 'saved';
+      final builtInMatches = kDefaultEffectCatalog.where((o) => o.id == id);
+      final builtIn = builtInMatches.isEmpty ? null : builtInMatches.first;
+      selection[category] =
+          builtIn ??
+          EffectOption(
+            id: id,
+            label: value['label'] as String? ?? 'Saved motion',
+            category: category,
+            passes: parsedPasses,
+          );
+    }
+    return EffectSelection(selection);
+  }
+
   @override
   bool operator ==(Object other) =>
       other is EffectSelection &&
       other._byCategory.length == _byCategory.length &&
-      other._byCategory.entries.every((e) => _byCategory[e.key]?.id == e.value.id);
+      other._byCategory.entries.every(
+        (e) => _byCategory[e.key]?.id == e.value.id,
+      );
 
   @override
   int get hashCode => Object.hashAllUnordered(
