@@ -127,7 +127,8 @@ void main() {
     ]) {
       expect(find.text(heading), findsOneWidget, reason: '$heading missing');
     }
-    expect(find.text('ADD MUSIC'), findsOneWidget);
+    expect(find.text('FREE MUSIC'), findsOneWidget);
+    expect(find.text('FILES'), findsOneWidget);
     expect(find.text('START EVENT'), findsOneWidget);
   });
 

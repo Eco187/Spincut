@@ -74,7 +74,7 @@ void main() {
 
     final sheet = _Sheet(tester);
     await sheet.tapText('OPEN');
-    if (pickAudio != null) await sheet.tapText('ADD MUSIC');
+    if (pickAudio != null) await sheet.tapText('FILES');
 
     if (interact != null) await interact(sheet);
 
@@ -132,7 +132,7 @@ void main() {
         // Clearing then re-picking is what a user does when the first file was
         // the wrong take; the copy already made must stay on disk.
         await sheet.tapIcon(Icons.close_rounded);
-        await sheet.tapText('ADD MUSIC');
+        await sheet.tapText('FILES');
       },
     );
 
