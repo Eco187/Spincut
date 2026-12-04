@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/spin_theme.dart';
 
-/// The green glow and confetti behind the home screen.
+/// The coloured glow and confetti behind the home screen.
 ///
 /// Static on purpose: a booth screen sits on for hours, and a perpetual
 /// animation there costs battery for no extra information. The celebration
@@ -36,21 +36,21 @@ class _CelebrationPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
 
-    // Three soft washes: mint above, emerald right, lime pooled at the bottom.
-    // They are wide and weak so the UI stays readable on top.
+    // Three soft washes: periwinkle above, coral to the right, lime pooled at
+    // the bottom. They are wide and weak so the UI stays readable on top.
     _wash(
       canvas,
       size,
       Offset(size.width * 0.12, size.height * 0.08),
       size.width * 0.9,
-      SpinColors.mint.withValues(alpha: 0.20),
+      SpinColors.mint.withValues(alpha: 0.24),
     );
     _wash(
       canvas,
       size,
       Offset(size.width * 0.95, size.height * 0.35),
       size.width * 0.8,
-      SpinColors.emerald.withValues(alpha: 0.22),
+      SpinColors.coral.withValues(alpha: 0.16),
     );
     _wash(
       canvas,
@@ -67,6 +67,7 @@ class _CelebrationPainter extends CustomPainter {
       SpinColors.lime,
       SpinColors.mint,
       SpinColors.spark,
+      SpinColors.coral,
       SpinColors.emerald,
     ];
     for (var i = 0; i < 46; i++) {

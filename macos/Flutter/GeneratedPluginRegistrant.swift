@@ -6,7 +6,7 @@ import FlutterMacOS
 import Foundation
 
 import audioplayers_darwin
-import ffmpeg_kit_flutter_new_min_gpl
+import ffmpeg_kit_flutter_new_converter_gpl
 import file_picker_darwin
 import url_launcher_macos
 import video_player_avfoundation

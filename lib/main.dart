@@ -415,16 +415,15 @@ class _EventChip extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(
-              Icons.auto_awesome_rounded,
-              size: 18,
-              color: running == null ? SpinColors.textFaint : SpinColors.lime,
+            _ChipBadge(
+              icon: Icons.auto_awesome_rounded,
+              accent: running == null ? SpinColors.textFaint : SpinColors.lime,
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 running == null
-                    ? 'No event planned - tap to set music, frame and shape'
+                    ? 'No event planned yet - tap to pick music, frame and shape'
                     : '${running.name}   ${_look(running)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -477,26 +476,57 @@ class _GuestChip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.person_rounded,
-            size: 18,
-            color: session == null ? SpinColors.textFaint : SpinColors.lime,
+          _ChipBadge(
+            icon: Icons.person_rounded,
+            accent: session == null ? SpinColors.textFaint : SpinColors.mint,
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               session == null
                   ? 'No guest yet - tap to add a number'
-                  : '${session!.displayLabel}   ${session!.phone}',
+                  : _label(session!),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ),
-          const Icon(Icons.edit_outlined, size: 16, color: Colors.white38),
+          const Icon(
+            Icons.edit_outlined,
+            size: 16,
+            color: SpinColors.textFaint,
+          ),
         ],
       ),
     ),
+  );
+
+  /// A guest with no name is labelled by their number, so repeating the number
+  /// beside it just reads like a glitch.
+  static String _label(SpinSession session) =>
+      session.displayLabel == session.phone
+      ? session.displayLabel
+      : '${session.displayLabel}   ${session.phone}';
+}
+
+/// A small tinted tile that gives the home-screen summary rows a little colour
+/// without turning them into buttons of their own.
+class _ChipBadge extends StatelessWidget {
+  const _ChipBadge({required this.icon, required this.accent});
+
+  final IconData icon;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 34,
+    height: 34,
+    decoration: BoxDecoration(
+      color: accent.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: accent.withValues(alpha: 0.24)),
+    ),
+    child: Icon(icon, size: 18, color: accent),
   );
 }
 

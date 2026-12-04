@@ -2,11 +2,11 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min_gpl/ffmpeg_kit_config.dart';
-import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min_gpl/return_code.dart';
-import 'package:ffmpeg_kit_flutter_new_min_gpl/session.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/ffmpeg_kit_config.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/return_code.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/session.dart';
 
 import '../edit_plan/edit_plan.dart';
 import '../edit_plan/effects.dart';

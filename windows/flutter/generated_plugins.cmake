@@ -4,7 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_windows
-  ffmpeg_kit_flutter_new_min_gpl
+  ffmpeg_kit_flutter_new_converter_gpl
   permission_handler_windows
   url_launcher_windows
 )

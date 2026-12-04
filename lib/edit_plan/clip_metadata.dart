@@ -1,4 +1,4 @@
-import 'package:ffmpeg_kit_flutter_new_min_gpl/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_converter_gpl/ffprobe_kit.dart';
 
 import '../render/ffmpeg_render_backend.dart';
 

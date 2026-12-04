@@ -225,14 +225,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.2"
-  ffmpeg_kit_flutter_new_min_gpl:
+  ffmpeg_kit_flutter_new_converter_gpl:
     dependency: "direct main"
     description:
-      name: ffmpeg_kit_flutter_new_min_gpl
-      sha256: "08db951b750ce9d288debe122ff469791a0bdbf149088c2b1480787f9706d6f2"
+      name: ffmpeg_kit_flutter_new_converter_gpl
+      sha256: "7c28fe584c203f65893b5d502e689c4a0df5ddca668bcfd1446acf9085642855"
       url: "https://pub.dev"
     source: hosted
-    version: "2.6.7"
+    version: "1.0.0"
   ffmpeg_kit_flutter_platform_interface:
     dependency: transitive
     description:

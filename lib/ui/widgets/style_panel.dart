@@ -154,9 +154,9 @@ class MusicPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = state.fileName;
     if (name == null) {
-      // The library is the easy path, so it leads: a shelf of ready tracks is
-      // one tap, while picking a file is the fallback for someone who already
-      // has a song. The old layout made "search" the only visible door.
+      // Search leads: one tap opens the mainstream search, pick a song, hear
+      // the preview and save it as an MP3. FILES stays for a song already on
+      // the phone.
       return StyleRow(
         icon: Icons.music_note_rounded,
         child: Row(
@@ -164,8 +164,8 @@ class MusicPanel extends StatelessWidget {
             Expanded(
               child: FilledButton.icon(
                 onPressed: state.busy ? null : state.onSearch,
-                icon: const Icon(Icons.library_music_rounded, size: 18),
-                label: Text(state.busy ? 'LOADING…' : 'FREE MUSIC'),
+                icon: const Icon(Icons.search_rounded, size: 18),
+                label: Text(state.busy ? 'LOADING…' : 'SEARCH MUSIC'),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(40),
                   textStyle: const TextStyle(
@@ -201,6 +201,19 @@ class MusicPanel extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13),
                 ),
+              ),
+              TextButton(
+                onPressed: state.busy ? null : state.onSearch,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  textStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                child: const Text('CHANGE'),
               ),
               IconButton(
                 tooltip: 'Audition selected trim',

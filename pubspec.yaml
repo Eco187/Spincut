@@ -41,7 +41,9 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  ffmpeg_kit_flutter_new_min_gpl: ^2.6.7
+  # Converter build: x264 for the renderer, libmp3lame so a mainstream
+  # preview can be re-encoded to a real MP3 the trimmer can use.
+  ffmpeg_kit_flutter_new_converter_gpl: ^1.0.0
   video_player: ^2.14.1
   file_picker: ^13.3.2
 dev_dependencies:

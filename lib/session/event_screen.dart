@@ -113,6 +113,9 @@ Future<SpinEvent?> openEventSetup(
 }) => showModalBottomSheet<SpinEvent>(
   context: context,
   isScrollControlled: true,
+  // The sheet can grow to the full screen height; without this its header
+  // would slide under the status bar.
+  useSafeArea: true,
   backgroundColor: SpinColors.ink,
   builder: (_) => _EventSheet(
     initial: initial,
@@ -171,6 +174,9 @@ class _EventSheetState extends State<_EventSheet> {
 
   bool _musicLoading = false;
   bool _overlayLoading = false;
+
+  /// The look preset tapped last, so the hero can show which one is in force.
+  String? _activePreset;
   bool _auditioning = false;
   int _auditionPositionMs = 0;
   AudioPlayer? _auditionPlayer;
@@ -505,9 +511,8 @@ class _EventSheetState extends State<_EventSheet> {
     });
   }
 
-  void _clearSequence() => setState(
-    () => _draft = _draft.copyWith(motionSequence: clearField),
-  );
+  void _clearSequence() =>
+      setState(() => _draft = _draft.copyWith(motionSequence: clearField));
 
   void _deleteSequencePreset(String id) => setState(
     () => _draft = _draft.copyWith(
@@ -655,6 +660,21 @@ class _EventSheetState extends State<_EventSheet> {
   void _setOverlay(OverlayStyle next) =>
       setState(() => _draft = _draft.copyWith(overlay: next));
 
+  /// Applies a whole look in one tap. The name is only filled when the host has
+  /// not typed one yet, so a preset never overwrites their words.
+  void _applyPreset(_EventPreset preset) {
+    setState(() {
+      _activePreset = preset.label;
+      if (_name.text.trim().isEmpty) _name.text = preset.defaultName;
+      _draft = _draft.copyWith(
+        name: _name.text.trim(),
+        frameId: preset.frameId,
+        aspectId: preset.aspectId,
+        targetSeconds: preset.seconds,
+      );
+    });
+  }
+
   void _startEvent() {
     final named = _draft.copyWith(name: _name.text.trim());
     // An unprobed song leaves a zero-length window, which the track getter reads
@@ -668,33 +688,70 @@ class _EventSheetState extends State<_EventSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final event = _draft;
+    final summary = [
+      '${event.aspect.label} shape',
+      event.targetSeconds == null
+          ? 'manual stop'
+          : '${event.targetSeconds}s clip',
+      event.frame.isNone ? 'no frame' : '${event.frame.label} frame',
+      event.hasMusic ? 'music on' : 'add music',
+    ].join(' · ');
+
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
-          16,
+          10,
           20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
+          14 + MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'EVENT SETUP',
-              style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.6),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'EVENT SETUP',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.6,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Set the vibe once. Every guest inherits it.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: SpinColors.textDim,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close setup',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'Set once for the whole event. Every clip after this inherits it.',
-              style: TextStyle(fontSize: 12, color: Colors.white54),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             Flexible(
               child: SingleChildScrollView(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _SetupHero(
+                      activePreset: _activePreset,
+                      onPreset: _applyPreset,
+                    ),
+                    const SizedBox(height: 14),
                     TextField(
                       textCapitalization: TextCapitalization.words,
                       controller: _name,
@@ -703,12 +760,16 @@ class _EventSheetState extends State<_EventSheet> {
                       decoration: const InputDecoration(
                         labelText: 'Event name',
                         hintText: 'Rahul\'s birthday',
+                        prefixIcon: Icon(Icons.celebration_rounded),
                       ),
                     ),
                     const SizedBox(height: 16),
                     _Group(
                       title: 'MUSIC',
                       subtitle: 'Plays under every spin tonight.',
+                      icon: Icons.music_note_rounded,
+                      accent: SpinColors.mint,
+                      contentPadding: EdgeInsets.zero,
                       children: [
                         MusicPanel(
                           state: MusicPanelState(
@@ -766,6 +827,8 @@ class _EventSheetState extends State<_EventSheet> {
                     _Group(
                       title: 'FRAME',
                       subtitle: 'The border drawn around every spin.',
+                      icon: Icons.crop_square_rounded,
+                      accent: SpinColors.spark,
                       children: [
                         FramePicker(
                           selected: _draft.frameId,
@@ -778,9 +841,11 @@ class _EventSheetState extends State<_EventSheet> {
                     _Group(
                       title: 'BANNER / WATERMARK',
                       subtitle:
-                          'Drag the banner in the preview, or pick a corner and '
-                          'fine-tune below. The safe-area guide appears while '
-                          'dragging; every event video inherits this position.',
+                          'Add a logo and drag it into place. Every video '
+                          'inherits the spot.',
+                      icon: Icons.branding_watermark_rounded,
+                      accent: SpinColors.coral,
+                      contentPadding: EdgeInsets.zero,
                       children: [
                         OverlayPanel(
                           state: OverlayPanelState(
@@ -821,6 +886,9 @@ class _EventSheetState extends State<_EventSheet> {
                     ),
                     _Group(
                       title: 'SHAPE',
+                      subtitle: 'Where the finished spin will be posted.',
+                      icon: Icons.aspect_ratio_rounded,
+                      accent: SpinColors.mint,
                       children: [
                         _ChipRow<AspectPreset>(
                           items: AspectPreset.all,
@@ -834,6 +902,9 @@ class _EventSheetState extends State<_EventSheet> {
                     ),
                     _Group(
                       title: 'LENGTH',
+                      subtitle: 'How long each guest gets in the spotlight.',
+                      icon: Icons.timer_outlined,
+                      accent: SpinColors.spark,
                       children: [
                         _ChipRow<Object?>(
                           items: [null, ...kLengthChoiceSeconds],
@@ -852,6 +923,8 @@ class _EventSheetState extends State<_EventSheet> {
                       title: 'CAMERA',
                       subtitle:
                           'Changing quality or lens restarts the preview.',
+                      icon: Icons.videocam_rounded,
+                      accent: SpinColors.emerald,
                       children: [
                         _ChipRow<ResolutionPreset>(
                           items: CaptureService.qualityPresets,
@@ -878,6 +951,8 @@ class _EventSheetState extends State<_EventSheet> {
                       title: 'DEFAULT SPIN',
                       subtitle:
                           'Each guest can still change this while trimming.',
+                      icon: Icons.auto_awesome_rounded,
+                      accent: SpinColors.lime,
                       children: [
                         EffectPicker(
                           catalogue: [
@@ -930,6 +1005,8 @@ class _EventSheetState extends State<_EventSheet> {
                       subtitle:
                           'Build one authored spin for the whole night. Every '
                           'guest inherits it and can still edit their own.',
+                      icon: Icons.movie_filter_rounded,
+                      accent: SpinColors.coral,
                       children: [
                         _EventSequenceCard(
                           sequence: _draft.motionSequence,
@@ -973,21 +1050,8 @@ class _EventSheetState extends State<_EventSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _startEvent,
-              icon: const Icon(Icons.playlist_play_rounded),
-              label: const Text('START EVENT'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(54),
-                backgroundColor: SpinColors.lime,
-                foregroundColor: SpinColors.ink,
-                textStyle: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
+            const SizedBox(height: 10),
+            _StartBar(summary: summary, onStart: _startEvent),
           ],
         ),
       ),
@@ -1227,7 +1291,9 @@ class _EventSequenceCard extends StatelessWidget {
                     fontSize: 10,
                     letterSpacing: 1.1,
                     fontWeight: FontWeight.w900,
-                    color: active == null ? SpinColors.textDim : SpinColors.lime,
+                    color: active == null
+                        ? SpinColors.textDim
+                        : SpinColors.lime,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1261,38 +1327,99 @@ class _EventSequenceCard extends StatelessWidget {
   }
 }
 
+/// A friendly card around one part of the event plan. The icon and accent make
+/// the sheet scannable at a glance; the title keeps the same words the rest of
+/// the app already uses.
 class _Group extends StatelessWidget {
-  const _Group({required this.title, required this.children, this.subtitle});
+  const _Group({
+    required this.title,
+    required this.icon,
+    required this.accent,
+    required this.children,
+    this.subtitle,
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: 16),
+  });
 
   final String title;
   final String? subtitle;
+  final IconData icon;
+  final Color accent;
   final List<Widget> children;
+
+  /// Zero for panels that already inset their own rows.
+  final EdgeInsets contentPadding;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 10,
-            letterSpacing: 1.2,
-            fontWeight: FontWeight.w800,
-            color: Colors.white38,
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Container(
+      decoration: BoxDecoration(
+        gradient: SpinColors.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: SpinColors.outline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: accent.withValues(alpha: 0.30)),
+                  ),
+                  child: Icon(icon, size: 19, color: accent),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          letterSpacing: 1.1,
+                          fontWeight: FontWeight.w900,
+                          color: SpinColors.text,
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.3,
+                            color: SpinColors.textDim,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        ...children,
-        if (subtitle != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            subtitle!,
-            style: const TextStyle(fontSize: 11, color: Colors.white30),
+          Padding(
+            padding: EdgeInsets.only(
+              left: contentPadding.left,
+              right: contentPadding.right,
+              bottom: 14,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
           ),
         ],
-      ],
+      ),
     ),
   );
 }
@@ -1320,19 +1447,326 @@ class _ChipRow<T> extends StatelessWidget {
           label: Text(labelFor(item)),
           selected: item == selected,
           onSelected: (_) => onSelect(item),
-          backgroundColor: SpinColors.surfaceAlt,
+          backgroundColor: SpinColors.surfaceHigh,
           selectedColor: SpinColors.lime,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
           labelStyle: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.6,
-            color: item == selected ? SpinColors.ink : Colors.white,
+            color: item == selected ? SpinColors.ink : SpinColors.textDim,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Colors.white12),
+            side: BorderSide(
+              color: item == selected ? SpinColors.lime : SpinColors.outline,
+            ),
           ),
         ),
+    ],
+  );
+}
+
+/// A ready-made event look: one tap sets the frame, shape and clip length.
+///
+/// The sheet is long because a booth has a lot of options, but almost nobody
+/// wants to make every choice. These presets are the short path: a birthday
+/// host can tap once and press START EVENT.
+class _EventPreset {
+  const _EventPreset({
+    required this.emoji,
+    required this.label,
+    required this.defaultName,
+    required this.frameId,
+    required this.aspectId,
+    required this.seconds,
+  });
+
+  final String emoji;
+  final String label;
+  final String defaultName;
+  final String frameId;
+  final String aspectId;
+  final int seconds;
+}
+
+const _eventPresets = [
+  _EventPreset(
+    emoji: '🎂',
+    label: 'Birthday',
+    defaultName: 'Birthday',
+    frameId: 'gold',
+    aspectId: '9:16',
+    seconds: 12,
+  ),
+  _EventPreset(
+    emoji: '💍',
+    label: 'Wedding',
+    defaultName: 'Wedding',
+    frameId: 'rose',
+    aspectId: '4:5',
+    seconds: 15,
+  ),
+  _EventPreset(
+    emoji: '🎉',
+    label: 'Party',
+    defaultName: 'Party',
+    frameId: 'neon',
+    aspectId: '9:16',
+    seconds: 12,
+  ),
+  _EventPreset(
+    emoji: '🎓',
+    label: 'Graduation',
+    defaultName: 'Graduation',
+    frameId: 'white',
+    aspectId: '9:16',
+    seconds: 12,
+  ),
+  _EventPreset(
+    emoji: '🥂',
+    label: 'Celebration',
+    defaultName: 'Celebration',
+    frameId: 'gold',
+    aspectId: '1:1',
+    seconds: 12,
+  ),
+];
+
+/// The colourful welcome at the top of the setup sheet.
+class _SetupHero extends StatelessWidget {
+  const _SetupHero({required this.activePreset, required this.onPreset});
+
+  final String? activePreset;
+  final ValueChanged<_EventPreset> onPreset;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(24),
+    child: Container(
+      decoration: const BoxDecoration(gradient: SpinColors.dusk),
+      child: Stack(
+        children: [
+          Positioned(right: -58, top: -74, child: _ring(196, 0.16)),
+          Positioned(right: 22, top: -42, child: _ring(128, 0.11)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        gradient: SpinColors.celebration,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: SpinColors.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    const Text(
+                      'NEW CELEBRATION',
+                      style: TextStyle(
+                        fontSize: 10,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w800,
+                        color: SpinColors.emerald,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Set the vibe.\nWe handle the rest.',
+                  style: TextStyle(
+                    fontSize: 25,
+                    height: 1.04,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.6,
+                    color: SpinColors.text,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  'Pick a look, add a song, and every guest walks away with '
+                  'the same celebration. The defaults are already ready.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: Color(0xFFD0D5E9),
+                  ),
+                ),
+                const SizedBox(height: 15),
+                const Text(
+                  'START FROM A LOOK',
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 1.3,
+                    fontWeight: FontWeight.w800,
+                    color: SpinColors.textFaint,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final preset in _eventPresets) ...[
+                        _PresetChip(
+                          preset: preset,
+                          selected: preset.label == activePreset,
+                          onTap: () => onPreset(preset),
+                        ),
+                        if (preset != _eventPresets.last)
+                          const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  static Widget _ring(double size, double alpha) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white.withValues(alpha: alpha)),
+    ),
+  );
+}
+
+class _PresetChip extends StatelessWidget {
+  const _PresetChip({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _EventPreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected ? SpinColors.ink : SpinColors.text;
+    return Material(
+      color: selected ? SpinColors.lime : Colors.white.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected
+                  ? SpinColors.lime
+                  : Colors.white.withValues(alpha: 0.14),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(preset.emoji, style: const TextStyle(fontSize: 15)),
+              const SizedBox(width: 6),
+              Text(
+                preset.label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: foreground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The pinned bottom bar: a one-line summary of the plan plus the bright,
+/// impossible-to-miss start action.
+class _StartBar extends StatelessWidget {
+  const _StartBar({required this.summary, required this.onStart});
+
+  final String summary;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        summary,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 10,
+          letterSpacing: 0.4,
+          color: SpinColors.textDim,
+        ),
+      ),
+      const SizedBox(height: 8),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: SpinColors.celebration,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: SpinColors.lime.withValues(alpha: 0.25),
+              blurRadius: 22,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: onStart,
+            borderRadius: BorderRadius.circular(18),
+            child: const SizedBox(
+              height: 56,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.play_arrow_rounded,
+                    size: 22,
+                    color: SpinColors.ink,
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'START EVENT',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                      color: SpinColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     ],
   );
 }

@@ -229,6 +229,21 @@ void main() {
     );
   });
 
+  testWidgets('a look preset fills the frame, shape and length in one tap', (
+    WidgetTester tester,
+  ) async {
+    final event = await plan(
+      tester,
+      SpinEvent(name: '', createdAt: DateTime.utc(2026, 11, 5)),
+      interact: (sheet) => sheet.tapText('Birthday'),
+    );
+
+    expect(event!.name, 'Birthday');
+    expect(event.frameId, 'gold');
+    expect(event.aspect.id, '9:16');
+    expect(event.targetSeconds, 12);
+  });
+
   testWidgets('the name typed in the sheet is the name saved', (
     WidgetTester tester,
   ) async {

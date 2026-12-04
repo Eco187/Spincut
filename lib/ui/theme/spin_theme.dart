@@ -1,42 +1,56 @@
 import 'package:flutter/material.dart';
 
-/// The SpinCut palette: celebration green, not "dark app with a green button".
+/// The SpinCut palette: a deep navy stage lit by periwinkle, lime, coral and
+/// gold.
 ///
-/// Every surface carries a green cast (a true grey next to this lime reads
-/// dirty), and the brand lime is reserved for the one action that matters on
-/// each screen. Warm spark is used only as confetti — never as a UI colour.
+/// This is a party, not a terminal. The navy base keeps the footage and the
+/// controls calm, while the accent colours carry the celebration: periwinkle
+/// for navigation and information, lime for the one action that matters,
+/// coral and gold for the confetti that makes a screen feel alive. None of the
+/// accents are asked to carry body text, so they can stay bright.
 abstract final class SpinColors {
-  /// Near-black with a green undertone. Pure black would make the mint glow
-  /// look like a sticker instead of light.
-  static const Color ink = Color(0xFF06120C);
+  /// Deep navy base. Every panel is a lighter step of the same hue so the
+  /// bright accents read as light instead of stickers.
+  static const Color ink = Color(0xFF101426);
 
   /// Card and sheet surfaces.
-  static const Color surface = Color(0xFF0D1F16);
-  static const Color surfaceAlt = Color(0xFF123024);
-  static const Color surfaceHigh = Color(0xFF183D2C);
+  static const Color surface = Color(0xFF191F34);
+  static const Color surfaceAlt = Color(0xFF222941);
+  static const Color surfaceHigh = Color(0xFF2B3452);
 
-  /// The brand action colour.
-  static const Color lime = Color(0xFFB8F36B);
+  /// The brand action colour: a bright, fizzy lime.
+  static const Color lime = Color(0xFFD9F477);
 
-  /// Secondary celebration green for gradients and highlights.
-  static const Color mint = Color(0xFF4EE39B);
-  static const Color emerald = Color(0xFF12A56B);
-  static const Color glow = Color(0xFF2BE08A);
+  /// Periwinkle: the calm secondary that ties the navy to the celebration.
+  static const Color mint = Color(0xFF7588FF);
+  static const Color emerald = Color(0xFF9BA8FF);
+  static const Color glow = Color(0xFF8B7CFF);
 
-  /// Confetti only.
-  static const Color spark = Color(0xFFFFD97A);
+  /// Warm accents, used for highlights and confetti.
+  static const Color spark = Color(0xFFFFD16A);
+  static const Color coral = Color(0xFFFF8BA7);
+  static const Color gold = spark;
+  static const Color periwinkle = mint;
 
-  static const Color text = Color(0xFFEAF7EE);
-  static const Color textDim = Color(0xB3EAF7EE);
-  static const Color textFaint = Color(0x66EAF7EE);
-  static const Color outline = Color(0x33EAF7EE);
-  static const Color danger = Color(0xFFFF7A8A);
+  static const Color text = Color(0xFFF6F7FB);
+  static const Color textDim = Color(0xFFB8C0D9);
+  static const Color textFaint = Color(0xFF8B95B0);
+  static const Color outline = Color(0xFF303953);
+  static const Color danger = Color(0xFFFF8BA7);
 
-  /// The celebration gradient used on primary actions and the hero title.
+  /// The celebration gradient used on primary actions and the hero title:
+  /// lime into gold into coral, the colours of a lit-up dance floor.
   static const LinearGradient celebration = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [lime, mint, emerald],
+    colors: [lime, spark, coral],
+  );
+
+  /// The cooler companion used behind the home hero and feature cards.
+  static const LinearGradient dusk = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF333E75), Color(0xFF252C50), Color(0xFF1C2440)],
   );
 
   static const LinearGradient card = LinearGradient(
@@ -57,12 +71,17 @@ ThemeData buildSpinTheme() {
         onPrimary: SpinColors.ink,
         secondary: SpinColors.mint,
         onSecondary: SpinColors.ink,
-        tertiary: SpinColors.emerald,
+        tertiary: SpinColors.coral,
         surface: SpinColors.surface,
         onSurface: SpinColors.text,
         error: SpinColors.danger,
         outline: SpinColors.outline,
       );
+
+  const roundedField = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(16)),
+    borderSide: BorderSide(color: SpinColors.outline),
+  );
 
   return ThemeData(
     useMaterial3: true,
@@ -105,6 +124,25 @@ ThemeData buildSpinTheme() {
           fontWeight: FontWeight.w900,
           letterSpacing: 1,
         ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: SpinColors.emerald,
+        textStyle: const TextStyle(fontWeight: FontWeight.w800),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: SpinColors.surfaceAlt,
+      labelStyle: const TextStyle(color: SpinColors.textDim),
+      hintStyle: const TextStyle(color: SpinColors.textFaint),
+      prefixIconColor: SpinColors.textDim,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: roundedField,
+      enabledBorder: roundedField,
+      focusedBorder: roundedField.copyWith(
+        borderSide: const BorderSide(color: SpinColors.mint, width: 1.6),
       ),
     ),
     sliderTheme: SliderThemeData(
