@@ -75,8 +75,7 @@ class EditPlan {
       // authored, not derived, so they survive the trip to the renderer.
       if (fps <= 0 || frames <= 0) return sequence.totalDurationMs;
       final selection = selectionFrames(trimStartMs, trimEndMs, fps, frames);
-      final segments = sequenceSegments(
-        sequence,
+      final segments = sequence.segmentsToFrames(
         selection.start,
         selection.end,
         fps,

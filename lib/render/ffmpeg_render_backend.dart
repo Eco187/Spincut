@@ -497,8 +497,7 @@ class FfmpegRenderBackend implements RenderBackend {
     String outputPath,
     String codec,
   ) {
-    final segments = sequenceSegments(
-      sequence,
+    final segments = sequence.segmentsToFrames(
       selection.start,
       selection.end,
       fps,
@@ -743,11 +742,7 @@ class FfmpegRenderBackend implements RenderBackend {
   /// result back to the original join length. `tpad` clones the frame at the
   /// head; the following `trim` discards the same number of frames from the
   /// tail, so the beat costs no output time.
-  static String _freezeStage(
-    MotionSequence sequence,
-    int frames,
-    double fps,
-  ) {
+  static String _freezeStage(MotionSequence sequence, int frames, double fps) {
     if (fps <= 0) return '';
     final spec = motionStyleSpec(sequence.style);
     final strength = sequence.intensity.clamp(0.0, 1.0);
@@ -825,9 +820,7 @@ class FfmpegRenderBackend implements RenderBackend {
     // A flash shorter than one frame would do nothing but cost a filter.
     final flash = spec.flashMs * strength / 1000;
     if (flash > 0 && flash * fps >= 1) {
-      stages.add(
-        'fade=t=in:st=0:d=${flash.toStringAsFixed(3)}:color=white',
-      );
+      stages.add('fade=t=in:st=0:d=${flash.toStringAsFixed(3)}:color=white');
     }
 
     if (punch > 0 || shake >= 0.5 || whip >= 0.5) {
@@ -852,12 +845,14 @@ class FfmpegRenderBackend implements RenderBackend {
       final yBase = 'ih/2-(ih/zoom/2)';
       final whipWave = 'sin(PI*pow($t,0.45))';
       final whipSign = travel >= 0 ? '+' : '-';
-      final x = 'clip('
+      final x =
+          'clip('
           '$xBase'
           '${whip >= 0.5 ? '$whipSign${whip.toStringAsFixed(2)}*$whipWave' : ''}'
           '${shake >= 0.5 ? '+${shake.toStringAsFixed(2)}*sin(on*2.1)*$wave' : ''}'
           ',0,iw-iw/zoom)';
-      final y = 'clip('
+      final y =
+          'clip('
           '$yBase'
           '${shake >= 0.5 ? '+${shake.toStringAsFixed(2)}*cos(on*2.7)*$wave' : ''}'
           ',0,ih-ih/zoom)';
@@ -1085,8 +1080,7 @@ class FfmpegRenderBackend implements RenderBackend {
         0.05,
         2.0,
       );
-      final inputBase =
-          1 + (plan.overlay.isNone ? 0 : 1) + (hasMusic ? 1 : 0);
+      final inputBase = 1 + (plan.overlay.isNone ? 0 : 1) + (hasMusic ? 1 : 0);
       final labels = <String>[];
       if (hasMusic) labels.add('[mus]');
       if (graph.isNotEmpty) graph.write(';');
@@ -1123,7 +1117,10 @@ class FfmpegRenderBackend implements RenderBackend {
         '-f',
         'lavfi',
         '-t',
-        ((math.min(motionStyleSpec(plan.sequence!.style).whooshMs, durationMs)) /
+        ((math.min(
+                  motionStyleSpec(plan.sequence!.style).whooshMs,
+                  durationMs,
+                )) /
                 1000)
             .clamp(0.05, 2.0)
             .toStringAsFixed(3),

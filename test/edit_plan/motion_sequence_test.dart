@@ -414,13 +414,10 @@ void main() {
         ]),
       );
 
-      // 300 frames at 30 fps, selection capped to trimEnd (8000 ms = 240).
-      final segments = sequenceSegments(plan.sequence!, 0, 240, 30);
-      final expected =
-          (segments.fold<int>(0, (sum, s) => sum + s.frames) / 30 * 1000)
-              .round();
-
-      expect(plan.estimatedOutputDurationMs(300, 30), expected);
+      // 300 frames at 30 fps, selection capped to trimEnd (8000 ms = 240). The
+      // routine only authors six and a half seconds, so the resolved segments
+      // carry a trailing hold that covers the full selection.
+      expect(plan.estimatedOutputDurationMs(300, 30), 8000);
 
       final parts = FfmpegRenderBackend.buildRenderParts(
         plan,
@@ -430,7 +427,7 @@ void main() {
       );
       expect(
         parts.fold<int>(0, (sum, part) => sum + part.durationMs.round()),
-        expected,
+        8000,
       );
     });
 
@@ -438,11 +435,7 @@ void main() {
       final plan = planWith(
         _sequence([
           const MotionPhase(reverse: false, durationMs: 3000),
-          const MotionPhase(
-            reverse: false,
-            durationMs: 1000,
-            hold: true,
-          ),
+          const MotionPhase(reverse: false, durationMs: 1000, hold: true),
           const MotionPhase(reverse: true, durationMs: 1500),
           const MotionPhase(reverse: false, durationMs: 2000),
         ], style: MotionStyle.partyImpact),
@@ -463,7 +456,10 @@ void main() {
         parts.fold<int>(0, (sum, part) => sum + part.durationMs.round()),
         closeTo(expected, 1),
       );
-      expect(parts.any((p) => p.graph.contains('tpad=stop_mode=clone')), isTrue);
+      expect(
+        parts.any((p) => p.graph.contains('tpad=stop_mode=clone')),
+        isTrue,
+      );
       expect(parts.any((p) => p.graph.contains('fps=17')), isTrue);
     });
   });
@@ -629,12 +625,34 @@ void main() {
         ]),
       );
 
-      expect(parts, hasLength(4));
+      // F body, R newest window, R older window, F body, then the trailing hold
+      // that covers the rest of the thirty-second selection.
+      expect(parts, hasLength(5));
       for (final part in parts) {
         expectGraphWellFormed(part.graph);
         expect(part.partName, isNotEmpty);
       }
     });
+
+    test(
+      'the finished spin covers the whole selection, not just the routine',
+      () {
+        // The routine only authors ten seconds; the selection is thirty. The
+        // remainder is a trailing hold, so the output still runs the full
+        // thirty seconds instead of stopping at the last phase.
+        final parts = partsOf(
+          _sequence([
+            const MotionPhase(reverse: false, durationMs: 5000),
+            const MotionPhase(reverse: true, durationMs: 4000),
+            const MotionPhase(reverse: false, durationMs: 1000),
+          ]),
+        );
+
+        expect(parts, hasLength(5));
+        expect(parts.last.graph, contains('tpad=stop_mode=clone'));
+        expect(parts.last.durationMs, greaterThan(0));
+      },
+    );
 
     test('the transition lands on direction changes only', () {
       final parts = partsOf(
@@ -666,7 +684,7 @@ void main() {
         ], intensity: 0),
       );
 
-      expect(parts, hasLength(4));
+      expect(parts, hasLength(5));
       for (final part in parts) {
         expect(part.graph, isNot(contains('avgblur')));
         expect(part.graph, isNot(contains('zoompan')));
@@ -763,11 +781,7 @@ void main() {
       final parts = partsOf(
         _sequence([
           const MotionPhase(reverse: false, durationMs: 1000),
-          const MotionPhase(
-            reverse: false,
-            durationMs: 1500,
-            hold: true,
-          ),
+          const MotionPhase(reverse: false, durationMs: 1500, hold: true),
           const MotionPhase(reverse: true, durationMs: 1000),
         ]),
       );
@@ -789,11 +803,13 @@ void main() {
         ]),
       );
 
-      // Smooth Flow has no ramp: one reverse part and one forward part.
-      expect(parts, hasLength(2));
+      // Smooth Flow has no ramp: one reverse part, one forward part, then the
+      // hold that covers the rest of the thirty-second selection.
+      expect(parts, hasLength(3));
       expect(parts[0].graph, isNot(contains('avgblur')));
       expect(parts[0].graph, contains('reverse'));
       expect(parts[1].graph, contains('avgblur'));
+      expect(parts[2].graph, contains('tpad=stop_mode=clone'));
     });
   });
 }

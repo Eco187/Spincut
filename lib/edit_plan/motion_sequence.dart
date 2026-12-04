@@ -205,9 +205,8 @@ class MotionPhase {
   int get hashCode => Object.hash(reverse, durationMs, hold);
 
   @override
-  String toString() => hold
-      ? 'H${durationMs}ms'
-      : '${reverse ? 'R' : 'F'}${durationMs}ms';
+  String toString() =>
+      hold ? 'H${durationMs}ms' : '${reverse ? 'R' : 'F'}${durationMs}ms';
 }
 
 /// The whole authored motion: phases, personality and how hard the join hits.
@@ -271,9 +270,10 @@ class MotionSequence {
     final fitted = phases
         .map(
           (phase) => phase.copyWith(
-            durationMs: (phase.durationMs * scale)
-                .round()
-                .clamp(MotionPhase.minDurationMs, MotionPhase.maxDurationMs),
+            durationMs: (phase.durationMs * scale).round().clamp(
+              MotionPhase.minDurationMs,
+              MotionPhase.maxDurationMs,
+            ),
           ),
         )
         .toList(growable: false);
@@ -310,6 +310,54 @@ class MotionSequence {
       }
     }
     return totalMs.round();
+  }
+
+  /// Resolved legs over a frame selection, with a trailing hold that fills the
+  /// rest of the selection when the authored phases run out.
+  ///
+  /// A routine is authored in seconds, so a short one adopted for a longer
+  /// clip used to simply stop — and the final spin came out shorter than the
+  /// footage the host selected. The contract is now: the finished spin covers
+  /// the selection end to end. The tail is a hold, which consumes no source
+  /// footage, so the length is the host's call and the routine still never
+  /// stretches to fill.
+  List<MotionSegment> segmentsToFrames(
+    int selectionStartFrame,
+    int selectionEndFrame,
+    double fps,
+  ) {
+    final segments = sequenceSegments(
+      this,
+      selectionStartFrame,
+      selectionEndFrame,
+      fps,
+    );
+    if (segments.isEmpty) return segments;
+
+    var endMs = 0.0;
+    for (final segment in segments) {
+      endMs += segment.durationMs(fps);
+    }
+    final selectionMs = (selectionEndFrame - selectionStartFrame) / fps * 1000;
+    final remainingMs = selectionMs - endMs;
+    if (remainingMs <= 0) return segments;
+
+    final last = segments.last;
+    final heldFrame = last.hold
+        ? last.startFrame
+        : last.reverse
+        ? last.startFrame
+        : last.endFrame - 1;
+    return [
+      ...segments,
+      MotionSegment(
+        reverse: last.reverse,
+        startFrame: heldFrame,
+        endFrame: heldFrame + 1,
+        hold: true,
+        holdDurationMs: remainingMs.round(),
+      ),
+    ];
   }
 
   /// Output timestamps where the routine genuinely reverses direction.
@@ -574,8 +622,8 @@ class MotionSegment {
   }
 
   @override
-  String toString() =>
-      hold ? 'H@$startFrame(${holdDurationMs}ms)'
+  String toString() => hold
+      ? 'H@$startFrame(${holdDurationMs}ms)'
       : '${reverse ? 'R' : 'F'}[$startFrame..$endFrame)';
 }
 
