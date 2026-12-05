@@ -69,6 +69,26 @@ class SpinNative {
   static bool get supportsGallery =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  /// Keeps the display awake while a long render runs, or releases it.
+  ///
+  /// A render can outlast the screen timeout, and a sleeping display throttles
+  /// the CPU and can suspend the process mid-encode. No-op on platforms without
+  /// the hook, so tests and desktop builds drive the same code path.
+  static Future<void> setKeepScreenOn(bool on) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('setKeepScreenOn', {'on': on});
+    } on PlatformException {
+      // The host does not implement the hook; rendering still works.
+    } on MissingPluginException {
+      // Tests and desktop builds.
+    }
+  }
+
   /// Opens WhatsApp with the video at [uri] addressed to [phone].
   ///
   /// Returns true after WhatsApp opens, false after the system chooser opens,

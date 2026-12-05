@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.telephony.TelephonyManager
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -35,9 +36,25 @@ class MainActivity : FlutterActivity() {
                     "requestPhoneNumber" -> requestLineNumber(result)
                     "saveVideoToGallery" -> saveVideoToGallery(call, result)
                     "sendViaWhatsApp" -> sendViaWhatsApp(call, result)
+                    "setKeepScreenOn" -> setKeepScreenOn(call, result)
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * Keeps the display awake while a spin renders. A render can outlast the
+     * screen timeout, and a sleeping display throttles the CPU and can suspend
+     * the process mid-encode. Cleared as soon as the render finishes.
+     */
+    private fun setKeepScreenOn(call: MethodCall, result: MethodChannel.Result) {
+        val on = call.argument<Boolean>("on") ?: false
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        result.success(null)
     }
 
     private fun readLineNumber(): String? {

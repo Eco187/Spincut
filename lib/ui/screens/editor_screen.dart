@@ -15,6 +15,7 @@ import '../../edit_plan/motion_sequence.dart';
 import '../../edit_plan/style.dart';
 import '../../render/ffmpeg_render_backend.dart';
 import '../../render/render_backend.dart';
+import '../../native/spin_native.dart';
 import '../../session/delivery_panel.dart';
 import '../../session/session.dart';
 import '../../session/video_delivery.dart';
@@ -330,6 +331,12 @@ class _EditorState extends State<EditorScreen> {
 
     try {
       final plan = _plan;
+      // A render can outlast the screen timeout, and a display that sleeps
+      // throttles the CPU and can suspend the process mid-encode. Hold the
+      // screen awake for the duration; the finally block always releases it.
+      // Fire-and-forget: a platform channel that never answers must not delay
+      // the render itself.
+      unawaited(SpinNative.setKeepScreenOn(true));
       final output = await widget.backend.render(
         plan,
         onProgress: (value) {
@@ -366,6 +373,7 @@ class _EditorState extends State<EditorScreen> {
         _error = '$error';
       });
     } finally {
+      unawaited(SpinNative.setKeepScreenOn(false));
       _renderInFlight = false;
     }
   }

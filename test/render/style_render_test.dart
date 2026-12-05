@@ -82,15 +82,15 @@ void main() {
       expect(graph, isNot(contains('pad=')));
     });
 
-    test('a framed boomerang leaves styling for the single final mux', () {
+    test('a framed boomerang bakes the border into every part', () {
       final parts = partsOf(
         plan(effect: kBoomerang, frame: FrameStyle.presets[1]),
       );
 
       expect(parts, hasLength(2));
       for (final part in parts) {
-        expect(part.graph, isNot(contains('pad=')));
-        expect(part.graph, isNot(contains('drawbox=')));
+        expect(part.graph, contains('pad=w=1080:h=1920'));
+        expect(part.graph, contains('drawbox='));
         expect(part.graph, endsWith('[outv]'));
         expectGraphWellFormed(part.graph);
       }
@@ -244,11 +244,13 @@ void main() {
         args,
         containsAllInOrder(['-c:a', 'aac', '-b:a', '192k', '-ar', '44100']),
       );
+      // Music is the only extra, so the joined video is copied, not re-encoded.
+      expect(args, containsAllInOrder(['-c:v', 'copy']));
       expect(args, containsAllInOrder(['-movflags', '+faststart']));
       expect(args.last, out);
     });
 
-    test('a framed mux reuses the same overlay stages', () {
+    test('a framed spin is stitched without a second encode', () {
       final args = FfmpegRenderBackend.muxArgumentsFor(
         plan(effect: kBoomerang, frame: FrameStyle.presets[1]),
         const MediaInfo(frames: 300, fps: 30),
@@ -256,10 +258,10 @@ void main() {
         out,
       );
 
-      // No music here: video stays the stitched copy target of -vf only when a
-      // frame is configured.
-      expect(args, contains('-vf'));
-      expect(args[args.indexOf('-vf') + 1], contains('pad=w=1080:h=1920'));
+      // The border is already in the parts, so this pass copies the video
+      // instead of decoding and re-encoding the whole spin to draw it.
+      expect(args, isNot(contains('-vf')));
+      expect(args, containsAllInOrder(['-c:v', 'copy']));
       expect(args, contains('-an'));
     });
   });
@@ -334,9 +336,9 @@ void main() {
       expect(graph, contains('overlay=x=432:y=1400,format=yuv420p[outv]'));
     });
 
-    // Both layers claim the video stream, so `-vf` cannot carry the border any
-    // more — it has to move into the same graph as the composite step.
-    test('a framed spin with a logo moves the border into the graph', () {
+    // The border is baked into the parts now, so the mux graph only draws the
+    // logo — it must not pad the picture a second time.
+    test('a framed spin with a logo keeps the border out of the mux graph', () {
       final args = FfmpegRenderBackend.muxArgumentsFor(
         plan(overlay: logo, frame: FrameStyle.presets[1]),
         const MediaInfo(frames: 300, fps: 30),
@@ -346,10 +348,9 @@ void main() {
 
       expect(args, isNot(contains('-vf')));
       final graph = args[args.indexOf('-filter_complex') + 1];
-      expect(graph, contains('pad=w=1080:h=1920:x=86:y=86:color=0xffffff'));
+      expect(graph, isNot(contains('pad=')));
+      expect(graph, startsWith('[0:v]null[vbase];'));
       expect(graph, contains('overlay=x=432:y=1400,format=yuv420p[outv]'));
-      // Border first, logo last: the mark sits on top of the framing.
-      expect(graph.indexOf('pad=w=1080'), lessThan(graph.indexOf('overlay=')));
     });
 
     // Adding a picture must not move the song off the slot its chain names.

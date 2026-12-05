@@ -211,16 +211,14 @@ class FfmpegRenderBackend implements RenderBackend {
     // stream copy. The parts are MPEG-TS with their durations pinned in the
     // playlist: MPEG-PS reports a short final frame, and a mixed-rate tail
     // makes that error larger, both of which used to pull later parts earlier.
-    // Music, the logo and the impact whooshes cannot be copied: the concat
-    // demuxer splices video-only streams, so when any is on the parts land in
-    // a silent intermediate and a second pass lays the track under, and the
-    // image over, the whole spin — once, so none of them restarts at a leg
-    // boundary.
+    // Music, the logo and the impact whooshes cannot ride the concat demuxer
+    // (it splices video-only streams), so when any is on the parts land in a
+    // silent intermediate and a second pass lays the track under, and the image
+    // over, the whole spin — once, so none of them restarts at a leg boundary.
+    // That pass copies the video unless it has to draw the logo over it, which
+    // removes a full-resolution re-encode from the common music-only render.
     final needsMux =
-        plan.music != null ||
-        !plan.overlay.isNone ||
-        !plan.frame.isNone ||
-        whooshes.isNotEmpty;
+        plan.music != null || !plan.overlay.isNone || whooshes.isNotEmpty;
     final silentVideo = needsMux ? _join(dir, 'spin_stitched.mp4') : null;
     final totalMs =
         parts.fold<double>(0, (sum, p) => sum + p.durationMs) +
@@ -386,10 +384,12 @@ class FfmpegRenderBackend implements RenderBackend {
     // A logo follows the same once-only rule. A forward-only spin can composite
     // it in its own graph, unless music already requires the stitch path. A
     // reversed leg always uses the final mux so windows do not each decode it.
+    // The frame border no longer forces a mux: it is baked into every part, so
+    // a border-only spin is stitched and copied with no second encode.
     final oneProcess = !passes.any((p) => p.reverse);
     final needsMux =
         (plan.music != null && passes.length > 1) ||
-        (!oneProcess && (!plan.frame.isNone || !plan.overlay.isNone));
+        (!oneProcess && !plan.overlay.isNone);
 
     if (oneProcess && !needsMux) {
       // This graph writes the finished spin itself, so its output clock is what
@@ -481,7 +481,7 @@ class FfmpegRenderBackend implements RenderBackend {
               plan,
               pass.reverse
                   ? _windowGraph(plan, stages, from, size)
-                  : '[0:v]${stages.join(',')}[outv]',
+                  : '[0:v]${stages.join(',')}${_frameTail(plan)}[outv]',
               _join(dir, name),
               codec,
             ),
@@ -715,6 +715,7 @@ class FfmpegRenderBackend implements RenderBackend {
         'trim=start_frame=$from:end_frame=${from + size},'
         'setpts=PTS-STARTPTS'
         '${reverse ? ',reverse' : ''}';
+    final tail = _frameTail(plan);
 
     final filters = joinFrames > 0
         ? _transitionFilters(
@@ -730,7 +731,7 @@ class FfmpegRenderBackend implements RenderBackend {
             zoomIn: reverse,
           )
         : '';
-    if (filters.isEmpty) return '$chain[outv]';
+    if (filters.isEmpty) return '$chain$tail[outv]';
 
     // The freeze accent replaces the first frames of the join with a held
     // frame, then trims back to the authored join length so the cut does not
@@ -738,14 +739,14 @@ class FfmpegRenderBackend implements RenderBackend {
     final freeze = _freezeStage(sequence, joinFrames, fps);
     final join = freeze.isEmpty ? filters : '$freeze,$filters';
 
-    if (joinFrames >= size) return '$chain,$join[outv]';
+    if (joinFrames >= size) return '$chain,$join$tail[outv]';
 
     return '$chain[leg];'
         '[leg]split=2[ta][tb];'
         '[ta]trim=start_frame=0:end_frame=$joinFrames,'
         'setpts=PTS-STARTPTS,$join[t];'
         '[tb]trim=start_frame=$joinFrames,setpts=PTS-STARTPTS[b];'
-        '[t][b]concat=n=2:v=1:a=0[outv]';
+        '[t][b]concat=n=2:v=1:a=0$tail[outv]';
   }
 
   /// Holds the join's first frame for [freezeFrames] frames, then trims the
@@ -788,7 +789,7 @@ class FfmpegRenderBackend implements RenderBackend {
         'fps=${_roundFps(fps)},'
         'tpad=stop_mode=clone:stop_duration=${seconds.toStringAsFixed(3)},'
         'trim=duration=${seconds.toStringAsFixed(3)},'
-        'setpts=PTS-STARTPTS[outv]';
+        'setpts=PTS-STARTPTS${_frameTail(plan)}[outv]';
   }
 
   /// Directional blur, a snap punch, a travel whip, an impact flash and an RGB
@@ -912,6 +913,19 @@ class FfmpegRenderBackend implements RenderBackend {
       'fps=${_roundFps(fps / speed)}',
     ];
   }
+
+  /// The frame's stages as a comma-suffixed fragment, or empty when the plan
+  /// has no frame.
+  ///
+  /// Styling is baked into every part rather than applied once in the mux pass.
+  /// That lets a spin whose only extra is a border be stitched and copied with
+  /// no second full-resolution encode — the mux used to decode and re-encode
+  /// the whole video just to draw the border.
+  static String _frameTail(EditPlan plan) => frameOverlayStages(
+    plan.frame,
+    plan.outputWidth,
+    plan.outputHeight,
+  ).map((stage) => ',$stage').join();
 
   /// Video stages that wrap the sized footage in the frame's border colour and
   /// draw a hairline at the inner edge. Appended after the leg's own chain.
@@ -1041,10 +1055,15 @@ class FfmpegRenderBackend implements RenderBackend {
     ];
   }
 
-  /// The second pass used when legs are stitched separately: overlay the frame
-  /// on the concatenated silent spin and lay the music under it, once, across
-  /// the whole finished duration. Doing both here instead of per part means the
-  /// music never restarts at a leg boundary and the encode runs one time.
+  /// The second pass used when legs are stitched separately: composite the logo
+  /// and lay the music under the joined spin, once, across the whole finished
+  /// duration. Doing both here instead of per part means the music never
+  /// restarts at a leg boundary and the audio runs one time.
+  ///
+  /// The frame border is already baked into every part, so this pass never
+  /// redraws it. When there is no logo it copies the video stream instead of
+  /// re-encoding it, which removes a full-resolution encode from the common
+  /// music-only render.
   ///
   /// [whooshes] are output timestamps for synthesized impact sounds. They are
   /// mixed into the same pass for the same reason: one timeline, one encode.
@@ -1062,20 +1081,12 @@ class FfmpegRenderBackend implements RenderBackend {
     final graph = StringBuffer();
     // The logo is composited here rather than per leg: the parts are already
     // stitched into one file, so the image lands once over the finished spin and
-    // never has to survive an Annex-B splice. The border moves into this graph
-    // too when a logo is present, because `-vf` and `-filter_complex` cannot
-    // both claim the video stream.
+    // never has to survive an Annex-B splice. A logo is the only thing that
+    // still needs a video re-encode; without one the video is copied.
     if (!plan.overlay.isNone) {
-      final frameStages = frameOverlayStages(
-        plan.frame,
-        plan.outputWidth,
-        plan.outputHeight,
-      );
-      // `null` is FFmpeg's pass-through filter, so a plan with a logo but no
-      // frame still has a valid `[0:v]...[vbase]` chain.
-      graph.write(
-        '[0:v]${frameStages.isEmpty ? 'null' : frameStages.join(',')}[vbase];',
-      );
+      // `null` is FFmpeg's pass-through filter, so the composite always has a
+      // labelled `[vbase]` chain to read from.
+      graph.write('[0:v]null[vbase];');
       graph.write(
         logoGraph(
           plan.overlay,
@@ -1168,25 +1179,22 @@ class FfmpegRenderBackend implements RenderBackend {
         '$_audioSampleRate',
       ] else
         '-an',
-      if (!plan.frame.isNone && plan.overlay.isNone) ...[
-        // Without a logo the border is all this pass needs, and `-vf` states it
-        // plainly. With one, the border has to share a graph with the composite
-        // step, so it moves into the filter graph above instead.
-        '-vf',
-        frameOverlayStages(
-          plan.frame,
-          plan.outputWidth,
-          plan.outputHeight,
-        ).join(','),
+      // A logo is the only remaining reason to touch the pixels. Everything
+      // else — music, whooshes, the baked-in border — rides a stream copy, so
+      // the joined video is never decoded and encoded a second time.
+      if (plan.overlay.isNone) ...[
+        '-c:v',
+        'copy',
+      ] else ...[
+        '-c:v',
+        _muxCodec,
+        '-preset',
+        'superfast',
+        '-crf',
+        '23',
+        '-pix_fmt',
+        'yuv420p',
       ],
-      '-c:v',
-      _muxCodec,
-      '-preset',
-      'veryfast',
-      '-crf',
-      '23',
-      '-pix_fmt',
-      'yuv420p',
       if (hasAudio) '-shortest',
       '-movflags',
       '+faststart',
@@ -1348,7 +1356,7 @@ class FfmpegRenderBackend implements RenderBackend {
       // path keeps quality-based encoding.
       if (codec == _softwareCodec) ...[
         '-preset',
-        'veryfast',
+        'superfast',
         '-crf',
         '23',
       ] else ...[
@@ -1376,7 +1384,7 @@ class FfmpegRenderBackend implements RenderBackend {
   ) =>
       '[0:v]${stages.join(',')},'
       'trim=start_frame=$from:end_frame=${from + size},'
-      'setpts=PTS-STARTPTS,reverse[outv]';
+      'setpts=PTS-STARTPTS,reverse${_frameTail(plan)}[outv]';
 
   /// Legs are raw Annex-B elementary streams, so the concat demuxer splices
   /// them byte-for-byte: no re-encode, no extra frame buffers, sub-second.
@@ -1463,7 +1471,7 @@ class FfmpegRenderBackend implements RenderBackend {
     // path keeps quality-based encoding.
     if (codec == _softwareCodec) ...[
       '-preset',
-      'veryfast',
+      'superfast',
       '-crf',
       '23',
     ] else ...[
