@@ -44,12 +44,16 @@ class AspectPreset {
   bool get isPortrait => ratio <= 1;
 
   /// Even dimensions: libx264 with yuv420p rejects odd widths and heights.
-  Size? get outputSize {
+  Size? get outputSize => outputSizeAt(longEdge);
+
+  /// Even dimensions when the longer edge is [edge]. The editor uses this to
+  /// render smaller on a low-RAM phone without changing the chosen preset.
+  Size? outputSizeAt(int edge) {
     if (!crops) return null;
     // width/height are ratio parts, not pixels — scale them so the longer edge
-    // lands on longEdge (1920 -> 9:16 gives 1080x1920, 16:9 gives 1920x1080).
+    // lands on [edge] (1920 -> 9:16 gives 1080x1920, 16:9 gives 1920x1080).
     final portrait = isPortrait;
-    final scale = longEdge / (portrait ? height! : width!);
+    final scale = edge / (portrait ? height! : width!);
     return Size(_even(width! * scale), _even(height! * scale));
   }
 

@@ -1188,10 +1188,7 @@ class FfmpegRenderBackend implements RenderBackend {
       ] else ...[
         '-c:v',
         _muxCodec,
-        '-preset',
-        'superfast',
-        '-crf',
-        '23',
+        ..._softwareEncoderArgs,
         '-pix_fmt',
         'yuv420p',
       ],
@@ -1352,17 +1349,7 @@ class FfmpegRenderBackend implements RenderBackend {
         '-an',
       '-c:v',
       codec,
-      // MediaCodec has no CRF; it takes an average bitrate instead. The CPU
-      // path keeps quality-based encoding.
-      if (codec == _softwareCodec) ...[
-        '-preset',
-        'superfast',
-        '-crf',
-        '23',
-      ] else ...[
-        '-b:v',
-        '${_hardwareBitrate(plan)}k',
-      ],
+      ..._videoEncoderArgs(codec, plan),
       '-pix_fmt',
       'yuv420p',
       // Only the finished spin needs an index up front for streaming; a part
@@ -1467,17 +1454,7 @@ class FfmpegRenderBackend implements RenderBackend {
     '-an',
     '-c:v',
     codec,
-    // MediaCodec has no CRF; it takes an average bitrate instead. The CPU
-    // path keeps quality-based encoding.
-    if (codec == _softwareCodec) ...[
-      '-preset',
-      'superfast',
-      '-crf',
-      '23',
-    ] else ...[
-      '-b:v',
-      '${_hardwareBitrate(plan)}k',
-    ],
+    ..._videoEncoderArgs(codec, plan),
     '-pix_fmt',
     'yuv420p',
     // Only the finished spin needs an index up front for streaming; a part
@@ -1485,6 +1462,30 @@ class FfmpegRenderBackend implements RenderBackend {
     if (output.endsWith('.mp4')) ...['-movflags', '+faststart'],
     output,
   ];
+
+  /// Memory-lean settings for the CPU encoder.
+  ///
+  /// x264 holds `rc-lookahead` frames in RAM for rate control and keeps one
+  /// frame pool per encode thread. At 1080p the defaults (40 lookahead frames,
+  /// one thread per core) can buffer well over 100 MB *on top of* the encode
+  /// itself — on this booth's 3.7 GB phone that is the spike that makes lmkd
+  /// reclaim a background music app around a fifth of the way into a spin.
+  /// Twelve lookahead frames keep CRF 23 visually flat and two threads bound
+  /// the pools; the encode stays fast because decode, not x264, is the
+  /// bottleneck on a phone this size.
+  static const List<String> _softwareEncoderArgs = [
+    '-preset', 'superfast',
+    '-crf', '23',
+    '-threads', '2',
+    '-x264-params', 'rc-lookahead=12:sync-lookahead=0',
+  ];
+
+  /// Encoder options for [codec]. MediaCodec takes an average bitrate instead
+  /// of a CRF, so the CPU-only settings must never leak into its branch.
+  static List<String> _videoEncoderArgs(String codec, EditPlan plan) =>
+      codec == _softwareCodec
+      ? _softwareEncoderArgs
+      : ['-b:v', '${_hardwareBitrate(plan)}k'];
 
   /// Rough target for the hardware encoder, scaled with pixel count at the
   /// output frame rate. MediaCodec honours an average bitrate rather than a

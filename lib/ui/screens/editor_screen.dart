@@ -249,8 +249,11 @@ class _EditorState extends State<EditorScreen> {
   EditPlan get _plan {
     final initial = widget.initialPlan;
     final size = initial == null
-        ? (widget.setup.aspect.outputSize ?? const Size(1080, 1920))
-        : Size(initial.outputWidth.toDouble(), initial.outputHeight.toDouble());
+        ? (widget.setup.aspect.outputSizeAt(_renderLongEdge) ??
+              _fallbackOutputSize)
+        : _capToRenderEdge(
+            Size(initial.outputWidth.toDouble(), initial.outputHeight.toDouble()),
+          );
     return EditPlan(
       sourcePath: widget.sourcePath,
       trimStartMs: _trimStartMs,
@@ -263,6 +266,48 @@ class _EditorState extends State<EditorScreen> {
       overlay: _overlay,
       sequence: _sequence,
     );
+  }
+
+  /// The longer edge the render is sized to, chosen once from the device's
+  /// RAM. A 4 GB phone (the booth's target) gets 720p: the reverse buffer and
+  /// x264's frame pools then fit beside a music app that is playing over
+  /// Bluetooth, and the encode runs roughly twice as fast. Larger phones keep
+  /// the 1080p output. Read once — /proc/meminfo never changes at runtime.
+  static final int _renderLongEdge = _detectRenderLongEdge();
+
+  static int _detectRenderLongEdge() {
+    if (!Platform.isAndroid) return 1920;
+    try {
+      final meminfo = File('/proc/meminfo').readAsStringSync();
+      final kb = int.tryParse(
+        RegExp(r'MemTotal:\s*(\d+)').firstMatch(meminfo)?.group(1) ?? '',
+      );
+      if (kb != null && kb <= 4 * 1024 * 1024) return 1280;
+    } on FileSystemException {
+      // No readable meminfo: fall through to the HD default.
+    }
+    return 1920;
+  }
+
+  /// The output shape when the preset does not crop (the FREE shape keeps the
+  /// sensor framing), matching the render resolution chosen above.
+  Size get _fallbackOutputSize =>
+      _renderLongEdge >= 1920 ? const Size(1080, 1920) : const Size(720, 1280);
+
+  /// Scales a saved plan's output down to [FfmpegRenderBackend]'s safe long
+  /// edge on this device. An older clip may have been planned at 1080p; on a
+  /// low-RAM phone re-rendering it at that size would spike memory again, so
+  /// the long edge is capped while the aspect is preserved.
+  static Size _capToRenderEdge(Size size) {
+    final longEdge = math.max(size.width, size.height);
+    if (longEdge <= _renderLongEdge) return size;
+    final scale = _renderLongEdge / longEdge;
+    double even(double value) {
+      final rounded = value.round();
+      return (rounded - (rounded % 2)).toDouble();
+    }
+
+    return Size(even(size.width * scale), even(size.height * scale));
   }
 
   bool get _canRender {
@@ -331,6 +376,15 @@ class _EditorState extends State<EditorScreen> {
 
     try {
       final plan = _plan;
+      // FFmpeg and the preview players draw from the same small memory pool on
+      // a low-RAM phone. The progress screen replaces both viewers for the
+      // duration, so hand the finished-spin decoder back before the encoder
+      // allocates and park the source player. `_previewOutput` rebuilds the
+      // result afterwards; a failed render recovers through `_load`.
+      final finished = _previewController;
+      _previewController = null;
+      if (finished != null) unawaited(finished.dispose());
+      unawaited(_player?.pause());
       // A render can outlast the screen timeout, and a display that sleeps
       // throttles the CPU and can suspend the process mid-encode. Hold the
       // screen awake for the duration; the finally block always releases it.
