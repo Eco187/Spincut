@@ -773,6 +773,7 @@ class FfmpegRenderBackend implements RenderBackend {
         'setpts=PTS-STARTPTS,'
         'scale=$size:force_original_aspect_ratio=increase,'
         'crop=w=${plan.outputWidth}:h=${plan.outputHeight},'
+        'setsar=1,'
         'format=yuv420p,'
         'fps=${_roundFps(fps)},'
         'tpad=stop_mode=clone:stop_duration=${seconds.toStringAsFixed(3)},'
@@ -860,6 +861,9 @@ class FfmpegRenderBackend implements RenderBackend {
         "zoompan=z='$zoom':x='$x':y='$y':d=1:"
         's=${outW}x$outH:fps=${_roundFps(fps)}',
       );
+      // zoompan resets the sample aspect; every branch of the join must match
+      // the untouched leg it is concatenated with.
+      stages.add('setsar=1');
     }
     return stages.join(',');
   }
@@ -884,6 +888,10 @@ class FfmpegRenderBackend implements RenderBackend {
       // crop takes named dimensions; a bare WxH is read as an expression for
       // the width and fails with "Invalid chars 'x1920'".
       'crop=w=${plan.outputWidth}:h=${plan.outputHeight}',
+      // Every part must agree on pixel aspect: the concat demuxer splices them
+      // byte-for-byte, so a leg that silently kept the camera's SAR would make
+      // the joined stream disagree with the others.
+      'setsar=1',
       'format=yuv420p',
       'fps=${_roundFps(fps / speed)}',
     ];
@@ -911,6 +919,7 @@ class FfmpegRenderBackend implements RenderBackend {
       'crop=w=$footageW:h=$footageH',
       'pad=w=$outW:h=$outH:x=$border:y=$border:'
           'color=${_hexColor(frame)}',
+      'setsar=1',
       ?outline,
     ];
   }
@@ -1224,6 +1233,7 @@ class FfmpegRenderBackend implements RenderBackend {
         '[0:v]trim=start_frame=$first:end_frame=$last,'
         'setpts=PTS-STARTPTS,scale=$size:force_original_aspect_ratio=increase,'
         'crop=w=${plan.outputWidth}:h=${plan.outputHeight},'
+        'setsar=1,'
         'format=yuv420p[base];',
       );
       // [base] must be consumed by the split itself: a `;` before split leaves

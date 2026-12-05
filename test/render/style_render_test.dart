@@ -118,7 +118,7 @@ void main() {
         1920,
       );
 
-      expect(stages, hasLength(3));
+      expect(stages, hasLength(4));
       expect(stages.join(','), isNot(contains('drawbox')));
     });
 

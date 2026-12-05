@@ -163,7 +163,7 @@ void main() {
         parts[0].graph,
         '[0:v]trim=start_frame=0:end_frame=60,setpts=PTS-STARTPTS,'
         'scale=1080x1920:force_original_aspect_ratio=increase,'
-        'crop=w=1080:h=1920,format=yuv420p,fps=30[outv]',
+        'crop=w=1080:h=1920,setsar=1,format=yuv420p,fps=30[outv]',
       );
       // Reversed leg: 60 frames fit inside one window, so still one part — with
       // the window trim bounding what `reverse` holds. It opens at frame 1, not
@@ -172,7 +172,7 @@ void main() {
         parts[1].graph,
         '[0:v]trim=start_frame=0:end_frame=60,setpts=PTS-STARTPTS,'
         'scale=1080x1920:force_original_aspect_ratio=increase,'
-        'crop=w=1080:h=1920,format=yuv420p,fps=30,'
+        'crop=w=1080:h=1920,setsar=1,format=yuv420p,fps=30,'
         'trim=start_frame=1:end_frame=60,setpts=PTS-STARTPTS,reverse[outv]',
       );
       expect(parts.map((p) => p.durationMs), [2000.0, 59 / 30 * 1000]);
