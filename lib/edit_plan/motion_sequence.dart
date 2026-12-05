@@ -312,44 +312,63 @@ class MotionSequence {
     return totalMs.round();
   }
 
-  /// Resolved legs over a frame selection, with a trailing hold that fills the
-  /// rest of the selection when the authored phases run out.
+  /// Resolved legs over a frame selection that always cover it end to end,
+  /// and never more.
   ///
   /// A routine is authored in seconds, so a short one adopted for a longer
   /// clip used to simply stop — and the final spin came out shorter than the
-  /// footage the host selected. The contract is now: the finished spin covers
-  /// the selection end to end. The tail is a hold, which consumes no source
-  /// footage, so the length is the host's call and the routine still never
-  /// stretches to fill.
+  /// footage the host selected. Now the phase pattern repeats until the
+  /// selection is filled, and the last leg is trimmed to the exact length, so
+  /// a twelve-second clip comes out twelve seconds long: moving the whole
+  /// time instead of freezing after the first six.
+  ///
+  /// If the footage itself runs out before the time is covered (a routine that
+  /// sweeps further than the selection contains), the remainder is a hold: the
+  /// length is still the host's call, and the routine never stretches its
+  /// phases to pretend it had more footage.
   List<MotionSegment> segmentsToFrames(
     int selectionStartFrame,
     int selectionEndFrame,
     double fps,
   ) {
+    if (fps <= 0 ||
+        selectionEndFrame <= selectionStartFrame ||
+        phases.isEmpty) {
+      return const [];
+    }
+    final selectionMs = (selectionEndFrame - selectionStartFrame) / fps * 1000;
+    final routineMs = totalDurationMs;
+    if (routineMs <= 0) return const [];
+
+    // Enough repeats to cover the selection. Capped so a mis-set trim (or a
+    // tiny routine on a very long clip) cannot spawn thousands of render
+    // parts; past the cap the tail becomes a hold like before.
+    final repeats = (selectionMs / routineMs).ceil().clamp(1, 40);
+    final repeated = <MotionPhase>[for (var i = 0; i < repeats; i++) ...phases];
     final segments = sequenceSegments(
-      this,
+      copyWith(phases: repeated),
       selectionStartFrame,
       selectionEndFrame,
       fps,
     );
     if (segments.isEmpty) return segments;
 
+    final clipped = _clipToDuration(segments, selectionMs, fps);
     var endMs = 0.0;
-    for (final segment in segments) {
+    for (final segment in clipped) {
       endMs += segment.durationMs(fps);
     }
-    final selectionMs = (selectionEndFrame - selectionStartFrame) / fps * 1000;
     final remainingMs = selectionMs - endMs;
-    if (remainingMs <= 0) return segments;
+    if (remainingMs <= 0) return clipped;
 
-    final last = segments.last;
+    final last = clipped.last;
     final heldFrame = last.hold
         ? last.startFrame
         : last.reverse
         ? last.startFrame
         : last.endFrame - 1;
     return [
-      ...segments,
+      ...clipped,
       MotionSegment(
         reverse: last.reverse,
         startFrame: heldFrame,
@@ -358,6 +377,61 @@ class MotionSequence {
         holdDurationMs: remainingMs.round(),
       ),
     ];
+  }
+
+  /// Cuts [segments] so their output totals at most [limitMs].
+  ///
+  /// A moving leg keeps the frames it plays *first*: the head of a forward leg
+  /// and the high frames of a reverse leg, because a reversal counts down.
+  static List<MotionSegment> _clipToDuration(
+    List<MotionSegment> segments,
+    double limitMs,
+    double fps,
+  ) {
+    var elapsed = 0.0;
+    final out = <MotionSegment>[];
+    for (final segment in segments) {
+      final duration = segment.durationMs(fps);
+      if (elapsed + duration <= limitMs + 0.5) {
+        out.add(segment);
+        elapsed += duration;
+        continue;
+      }
+      final leftMs = limitMs - elapsed;
+      // Less than one frame cannot become a leg, and a hold of zero is a no-op.
+      if (leftMs < 1000 / fps) break;
+      if (segment.hold) {
+        out.add(
+          MotionSegment(
+            reverse: segment.reverse,
+            startFrame: segment.startFrame,
+            endFrame: segment.endFrame,
+            hold: true,
+            holdDurationMs: leftMs.round(),
+          ),
+        );
+      } else {
+        final frames = (leftMs / 1000 * fps)
+            .round()
+            .clamp(1, segment.frames)
+            .toInt();
+        out.add(
+          segment.reverse
+              ? MotionSegment(
+                  reverse: true,
+                  startFrame: segment.endFrame - frames,
+                  endFrame: segment.endFrame,
+                )
+              : MotionSegment(
+                  reverse: false,
+                  startFrame: segment.startFrame,
+                  endFrame: segment.startFrame + frames,
+                ),
+        );
+      }
+      break;
+    }
+    return out;
   }
 
   /// Output timestamps where the routine genuinely reverses direction.

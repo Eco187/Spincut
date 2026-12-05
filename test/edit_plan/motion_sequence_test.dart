@@ -601,33 +601,33 @@ void main() {
       }
     }
 
-    List<RenderPart> partsOf(MotionSequence sequence) =>
+    List<RenderPart> partsOf(MotionSequence sequence, {int endMs = 30000}) =>
         FfmpegRenderBackend.buildRenderParts(
           EditPlan(
             sourcePath: 'clip.mp4',
             trimStartMs: 0,
-            trimEndMs: 30000,
+            trimEndMs: endMs,
             sequence: sequence,
           ),
-          frames: 900,
+          frames: endMs ~/ 1000 * 30,
           fps: 30,
           outputPath: out,
         );
 
     test('one part per leg, one per reversal window', () {
       // 150f forward, 120f back (two 60f windows), 30f forward. Smooth Flow has
-      // no ramp, so each leg keeps its plain part.
+      // no ramp, so each leg keeps its plain part. The selection is exactly the
+      // routine's own ten seconds, so it plays once.
       final parts = partsOf(
         _sequence([
           const MotionPhase(reverse: false, durationMs: 5000),
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ]),
+        endMs: 10000,
       );
 
-      // F body, R newest window, R older window, F body, then the trailing hold
-      // that covers the rest of the thirty-second selection.
-      expect(parts, hasLength(5));
+      expect(parts, hasLength(4));
       for (final part in parts) {
         expectGraphWellFormed(part.graph);
         expect(part.partName, isNotEmpty);
@@ -637,9 +637,9 @@ void main() {
     test(
       'the finished spin covers the whole selection, not just the routine',
       () {
-        // The routine only authors ten seconds; the selection is thirty. The
-        // remainder is a trailing hold, so the output still runs the full
-        // thirty seconds instead of stopping at the last phase.
+        // The routine authors ten seconds; the selection is thirty. The pattern
+        // repeats three times, so the output runs the full thirty seconds with
+        // motion instead of stopping at the last phase.
         final parts = partsOf(
           _sequence([
             const MotionPhase(reverse: false, durationMs: 5000),
@@ -648,11 +648,33 @@ void main() {
           ]),
         );
 
-        expect(parts, hasLength(5));
-        expect(parts.last.graph, contains('tpad=stop_mode=clone'));
-        expect(parts.last.durationMs, greaterThan(0));
+        expect(parts, hasLength(12));
+        final totalMs = parts.fold<int>(
+          0,
+          (sum, part) => sum + part.durationMs.round(),
+        );
+        expect(totalMs, 30000);
       },
     );
+
+    test('a routine longer than the selection is cut to it exactly', () {
+      // The routine authors ten seconds; the selection is only four. The
+      // output must be four seconds, not ten.
+      final parts = partsOf(
+        _sequence([
+          const MotionPhase(reverse: false, durationMs: 5000),
+          const MotionPhase(reverse: true, durationMs: 4000),
+          const MotionPhase(reverse: false, durationMs: 1000),
+        ]),
+        endMs: 4000,
+      );
+
+      final totalMs = parts.fold<int>(
+        0,
+        (sum, part) => sum + part.durationMs.round(),
+      );
+      expect(totalMs, 4000);
+    });
 
     test('the transition lands on direction changes only', () {
       final parts = partsOf(
@@ -682,9 +704,10 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], intensity: 0),
+        endMs: 10000,
       );
 
-      expect(parts, hasLength(5));
+      expect(parts, hasLength(4));
       for (final part in parts) {
         expect(part.graph, isNot(contains('avgblur')));
         expect(part.graph, isNot(contains('zoompan')));
