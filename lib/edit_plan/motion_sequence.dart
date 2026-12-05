@@ -12,7 +12,7 @@ import 'dart:math' as math;
 import 'frame_math.dart';
 
 /// The transition personality applied at every direction change.
-enum MotionStyle { smoothFlow, dynamicPulse, partyImpact }
+enum MotionStyle { smoothFlow, dynamicPulse, partyImpact, zoomRush }
 
 /// How one style reads, and the numbers that produce it.
 ///
@@ -143,6 +143,27 @@ const Map<MotionStyle, MotionStyleSpec> kMotionStyles = {
     rampSpeed: 1.8,
     whooshVolume: 0.22,
     whooshMs: 420,
+  ),
+  // The punch turned up until it is unmistakable: a third closer at the
+  // midpoint of every turnaround, with a fast attack and a long settle so the
+  // zoom reads as a hit rather than a slow drift.
+  MotionStyle.zoomRush: MotionStyleSpec(
+    label: 'Zoom Rush',
+    tagline: 'A hard zoom on every direction change.',
+    blurPx: 20,
+    punch: 0.32,
+    shakePx: 1,
+    transitionFrames: 8,
+    whipRatio: 0.05,
+    flashMs: 30,
+    rgbSplit: 2,
+    snap: 0.55,
+    overshoot: 0.07,
+    freezeFrames: 1,
+    rampFrames: 2,
+    rampSpeed: 1.6,
+    whooshVolume: 0.16,
+    whooshMs: 340,
   ),
 };
 

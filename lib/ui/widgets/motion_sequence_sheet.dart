@@ -34,8 +34,7 @@ Future<MotionSequence?> showMotionSequenceSheet(
 );
 
 /// Persists a named routine; the event screen owns the storage.
-typedef SaveMotionPreset =
-    void Function(String name, MotionSequence sequence);
+typedef SaveMotionPreset = void Function(String name, MotionSequence sequence);
 
 /// Builds one authored spin: up to five phases, each independently timed and
 /// directed, plus the style that decides how hard the joins hit.
@@ -418,9 +417,7 @@ class _MotionSequenceSheetState extends State<MotionSequenceSheet> {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(44),
                               foregroundColor: SpinColors.mint,
-                              side: const BorderSide(
-                                color: SpinColors.outline,
-                              ),
+                              side: const BorderSide(color: SpinColors.outline),
                             ),
                           ),
                         ),
@@ -439,9 +436,7 @@ class _MotionSequenceSheetState extends State<MotionSequenceSheet> {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size.fromHeight(44),
                               foregroundColor: SpinColors.spark,
-                              side: const BorderSide(
-                                color: SpinColors.outline,
-                              ),
+                              side: const BorderSide(color: SpinColors.outline),
                             ),
                           ),
                         ),
@@ -597,10 +592,9 @@ class _JoinPreview extends StatelessWidget {
 
   Widget _frame(double t) {
     final snap = spec.snap.clamp(0.1, 2.0);
-    final wave = math.sin(math.pi * math.pow(t, snap).toDouble()).clamp(
-      0.0,
-      1.0,
-    );
+    final wave = math
+        .sin(math.pi * math.pow(t, snap).toDouble())
+        .clamp(0.0, 1.0);
     final scale = 1 + spec.punch * 2.2 * wave;
     final sigma = spec.blurPx * 0.10 * wave;
     final flash = spec.flashMs > 0 ? (0.45 * wave).clamp(0.0, 0.45) : 0.0;
@@ -726,6 +720,7 @@ class _StyleCard extends StatelessWidget {
     MotionStyle.smoothFlow => Icons.air_rounded,
     MotionStyle.dynamicPulse => Icons.bolt_rounded,
     MotionStyle.partyImpact => Icons.celebration_rounded,
+    MotionStyle.zoomRush => Icons.zoom_in_rounded,
   };
 }
 
@@ -769,9 +764,7 @@ class _PhaseRow extends StatelessWidget {
               _DirectionToggle(phase: phase, onChanged: onChanged),
               const Spacer(),
               Text(
-                phase.hold
-                    ? 'FREEZE'
-                    : '${seconds.toStringAsFixed(1)}s',
+                phase.hold ? 'FREEZE' : '${seconds.toStringAsFixed(1)}s',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
@@ -970,10 +963,7 @@ class _FootageWarning extends StatelessWidget {
               Text(
                 'Needs ${_seconds(requiredMs)}s · selection has '
                 '${_seconds(availableMs)}s',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: SpinColors.text,
-                ),
+                style: const TextStyle(fontSize: 12, color: SpinColors.text),
               ),
             ],
           ),
@@ -1063,16 +1053,8 @@ class _SequenceStripPainter extends CustomPainter {
           ..color = SpinColors.ink.withValues(alpha: 0.78)
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round;
-        canvas.drawLine(
-          mid.translate(-3, -5),
-          mid.translate(-3, 5),
-          bar,
-        );
-        canvas.drawLine(
-          mid.translate(3, -5),
-          mid.translate(3, 5),
-          bar,
-        );
+        canvas.drawLine(mid.translate(-3, -5), mid.translate(-3, 5), bar);
+        canvas.drawLine(mid.translate(3, -5), mid.translate(3, 5), bar);
       } else {
         final direction = phase.reverse ? -1.0 : 1.0;
         final arrow = Path()
