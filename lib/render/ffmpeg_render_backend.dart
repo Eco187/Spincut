@@ -88,8 +88,15 @@ class FfmpegRenderBackend implements RenderBackend {
   /// The device's own H.264 encoder, bundled in the min-gpl FFmpeg build.
   static const String _hardwareCodec = 'h264_mediacodec';
 
-  /// CPU encoder: the fallback when the device codec rejects the config.
+  /// CPU encoder. Every video part uses it.
   static const String _softwareCodec = 'libx264';
+
+  /// Whether parts are encoded with the phone's MediaCodec. Off on purpose:
+  /// MediaCodec is handed planar yuv420p by FFmpeg, but many phone encoders
+  /// expect semi-planar NV12 and need 16-aligned strides, so 1080-wide frames
+  /// came out with a green band across the top. libx264 has none of that. The
+  /// hardware path is kept for devices known to be clean.
+  static const bool useHardwareEncoder = false;
 
   /// Encoder for the music/frame mux pass. That pass always re-encodes — the
   /// frame overlay lives in its filter graph — and it runs once over the whole
@@ -132,15 +139,18 @@ class FfmpegRenderBackend implements RenderBackend {
     final info = await probe(plan.sourcePath);
     final outputPath = await _outputPathFor(plan);
 
+    final firstCodec = useHardwareEncoder ? _hardwareCodec : _softwareCodec;
     try {
       return await _encode(
         plan,
         info: info,
         outputPath: outputPath,
-        codec: _hardwareCodec,
+        codec: firstCodec,
         onProgress: onProgress,
       );
     } on RenderException catch (hardware) {
+      // Nothing to fall back to when the CPU encoder itself was the one used.
+      if (firstCodec == _softwareCodec) rethrow;
       // MediaCodec availability varies by device and Android version, so a
       // hardware failure is retried on the CPU path rather than surfaced. A
       // zero-byte output means FFmpeg exited cleanly but wrote nothing — the
@@ -812,6 +822,10 @@ class FfmpegRenderBackend implements RenderBackend {
     final whip = spec.whipRatio * outW * strength;
     final stages = <String>[];
     if (blur > 0) stages.add('avgblur=sizeX=$blur:sizeY=1');
+    // At 50 fps or more there are spare frames inside the join, so a two-frame
+    // blend reads as filmic motion blur instead of a ghost. At 30 fps it would
+    // smear every frame of the cut, which is why it stays off.
+    if (fps >= 50) stages.add('tmix=frames=2');
 
     // The split runs after the blur so the channels separate, not smear back
     // together into a grey fringe.
@@ -827,21 +841,23 @@ class FfmpegRenderBackend implements RenderBackend {
     if (punch > 0 || shake >= 0.5 || whip >= 0.5) {
       final period = math.max(frames - 1, 1);
       final t = 'on/$period';
-      // Fast attack, slow release: lowering the exponent moves the peak earlier
-      // without changing the join length, so the cut hits instead of swells.
       final snap = spec.snap.clamp(0.1, 2.0);
-      final wave = snap == 1.0 ? 'sin(PI*$t)' : 'sin(PI*pow($t,$snap))';
-      // A decaying second sine lets the framing overshoot the punch, dip just
-      // under it, then lock in. `max(1, ...)` keeps the source rectangle from
-      // ever leaving the frame, which would show a black edge.
+      // Shake keeps the symmetric sine: it should be still at both ends.
+      final wave = 'sin(PI*$t)';
+      // The zoom is a hit, not a swell: it is at full punch on the first frame
+      // of the new leg, exactly where the direction changes, then eases back to
+      // the normal framing by the last frame of the join. A lower [snap] makes
+      // the release steeper. Turning back into forward punches a little less
+      // than slamming into reverse, so a routine does not repeat one cut.
+      final decay = (1 + 1 / snap).toStringAsFixed(3);
+      final hit = punch * (zoomIn ? 1.0 : 0.75);
+      // A decaying second sine lets the framing dip just under the base before
+      // it locks in; `max(1, ...)` keeps the source rectangle inside the frame.
       final overshoot = spec.overshoot * strength;
       final bounce = overshoot > 0
           ? '+${overshoot.toStringAsFixed(4)}*sin(2*PI*$t)*(1-$t)'
           : '';
-      final base = zoomIn
-          ? '1+${punch.toStringAsFixed(4)}*$wave$bounce'
-          : '1+${punch.toStringAsFixed(4)}*(1-$wave)$bounce';
-      final zoom = 'max(1,$base)';
+      final zoom = 'max(1,1+${hit.toStringAsFixed(4)}*pow(1-$t,$decay)$bounce)';
       final xBase = 'iw/2-(iw/zoom/2)';
       final yBase = 'ih/2-(ih/zoom/2)';
       final whipWave = 'sin(PI*pow($t,0.45))';
@@ -1192,8 +1208,9 @@ class FfmpegRenderBackend implements RenderBackend {
       frames,
     );
     if (selection.end <= selection.start) return const [];
-    final segments = sequenceSegments(
-      sequence,
+    // The renderer walks the stretched routine, so the whooshes must too, or
+    // they land where the old, shorter timeline had its turns.
+    final segments = sequence.segmentsToFrames(
       selection.start,
       selection.end,
       fps,

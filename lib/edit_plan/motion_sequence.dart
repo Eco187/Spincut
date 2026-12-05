@@ -12,7 +12,7 @@ import 'dart:math' as math;
 import 'frame_math.dart';
 
 /// The transition personality applied at every direction change.
-enum MotionStyle { smoothFlow, dynamicPulse, partyImpact, zoomRush }
+enum MotionStyle { smoothFlow, dynamicPulse, partyImpact }
 
 /// How one style reads, and the numbers that produce it.
 ///
@@ -46,7 +46,8 @@ class MotionStyleSpec {
   /// anisotropic, which is what reads as motion blur rather than defocus.
   final int blurPx;
 
-  /// Peak zoom at the midpoint of the transition, as a fraction (0.05 = 5%).
+  /// Zoom the cut slams to on its first frame, as a fraction (0.12 = 12%). It
+  /// then eases back to the normal framing over the length of the join.
   final double punch;
 
   /// Peak camera shake in pixels at full intensity. Zero means none.
@@ -67,8 +68,8 @@ class MotionStyleSpec {
   /// Pixels of red/blue separation during the punch. Zero disables the split.
   final int rgbSplit;
 
-  /// Attack shape of the punch. 1.0 is the symmetric sine; lower values peak
-  /// earlier and release more slowly, which reads as a hit rather than a swell.
+  /// Release shape of the zoom punch. 1.0 eases back at a steady curve; lower
+  /// values drop away faster after the hit, which reads as a snap.
   final double snap;
 
   /// Peak zoom past the base framing after the punch, as a fraction. This is
@@ -101,20 +102,20 @@ const Map<MotionStyle, MotionStyleSpec> kMotionStyles = {
   MotionStyle.smoothFlow: MotionStyleSpec(
     label: 'Smooth Flow',
     tagline: 'Elegant, controlled direction changes.',
-    blurPx: 10,
-    punch: 0.05,
+    blurPx: 8,
+    punch: 0.12,
     shakePx: 0,
-    transitionFrames: 5,
+    transitionFrames: 9,
     whipRatio: 0.03,
     snap: 1.0,
   ),
   MotionStyle.dynamicPulse: MotionStyleSpec(
     label: 'Dynamic Pulse',
     tagline: 'More movement and rhythm.',
-    blurPx: 18,
-    punch: 0.09,
+    blurPx: 12,
+    punch: 0.18,
     shakePx: 2,
-    transitionFrames: 6,
+    transitionFrames: 10,
     whipRatio: 0.06,
     flashMs: 40,
     rgbSplit: 2,
@@ -129,10 +130,10 @@ const Map<MotionStyle, MotionStyleSpec> kMotionStyles = {
   MotionStyle.partyImpact: MotionStyleSpec(
     label: 'Party Impact',
     tagline: 'High-energy, expressive editing.',
-    blurPx: 28,
-    punch: 0.14,
+    blurPx: 18,
+    punch: 0.26,
     shakePx: 4,
-    transitionFrames: 7,
+    transitionFrames: 12,
     whipRatio: 0.12,
     flashMs: 70,
     rgbSplit: 3,
@@ -143,27 +144,6 @@ const Map<MotionStyle, MotionStyleSpec> kMotionStyles = {
     rampSpeed: 1.8,
     whooshVolume: 0.22,
     whooshMs: 420,
-  ),
-  // The punch turned up until it is unmistakable: a third closer at the
-  // midpoint of every turnaround, with a fast attack and a long settle so the
-  // zoom reads as a hit rather than a slow drift.
-  MotionStyle.zoomRush: MotionStyleSpec(
-    label: 'Zoom Rush',
-    tagline: 'A hard zoom on every direction change.',
-    blurPx: 20,
-    punch: 0.32,
-    shakePx: 1,
-    transitionFrames: 8,
-    whipRatio: 0.05,
-    flashMs: 30,
-    rgbSplit: 2,
-    snap: 0.55,
-    overshoot: 0.07,
-    freezeFrames: 1,
-    rampFrames: 2,
-    rampSpeed: 1.6,
-    whooshVolume: 0.16,
-    whooshMs: 340,
   ),
 };
 
@@ -191,7 +171,7 @@ class MotionPhase {
   final bool hold;
 
   static const int minDurationMs = 300;
-  static const int maxDurationMs = 6000;
+  static const int maxDurationMs = 15000;
 
   MotionPhase copyWith({bool? reverse, int? durationMs, bool? hold}) =>
       MotionPhase(
@@ -301,6 +281,35 @@ class MotionSequence {
     return copyWith(phases: fitted);
   }
 
+  /// Rescales every phase so the routine lasts exactly [targetMs].
+  ///
+  /// A routine is authored as a shape (`F R F` with relative weights), but the
+  /// host picks how long the spin is by trimming the clip. Without this a 12 s
+  /// selection with a 7 s routine plays 7 s of motion and then freezes on the
+  /// last frame for the remaining 5 s, which reads as the video being cut short.
+  ///
+  /// Proportions are kept and the last phase absorbs the rounding, so the sum is
+  /// exact. The footage a routine needs is a span of at most its own length, so
+  /// a routine stretched to the selection always fits inside it.
+  MotionSequence stretchedTo(int targetMs) {
+    final total = totalDurationMs;
+    if (targetMs <= 0 || total <= 0) return this;
+    final scale = targetMs / total;
+    if ((scale - 1).abs() < 0.01) return this;
+    final scaled = <MotionPhase>[];
+    var used = 0;
+    for (var i = 0; i < phases.length; i++) {
+      final phase = phases[i];
+      final ms = i == phases.length - 1
+          ? targetMs - used
+          : (phase.durationMs * scale).round();
+      final next = phase.copyWith(durationMs: math.max(1, ms));
+      scaled.add(next);
+      used += next.durationMs;
+    }
+    return copyWith(phases: scaled);
+  }
+
   /// The output length of already-resolved [segments], including holds and the
   /// faster tail a leg gets when it is about to turn.
   ///
@@ -333,63 +342,50 @@ class MotionSequence {
     return totalMs.round();
   }
 
-  /// Resolved legs over a frame selection that always cover it end to end,
-  /// and never more.
+  /// Resolved legs over a frame selection, with a trailing hold that fills the
+  /// rest of the selection when the authored phases run out.
   ///
   /// A routine is authored in seconds, so a short one adopted for a longer
   /// clip used to simply stop — and the final spin came out shorter than the
-  /// footage the host selected. Now the phase pattern repeats until the
-  /// selection is filled, and the last leg is trimmed to the exact length, so
-  /// a twelve-second clip comes out twelve seconds long: moving the whole
-  /// time instead of freezing after the first six.
-  ///
-  /// If the footage itself runs out before the time is covered (a routine that
-  /// sweeps further than the selection contains), the remainder is a hold: the
-  /// length is still the host's call, and the routine never stretches its
-  /// phases to pretend it had more footage.
+  /// footage the host selected. The contract is now: the finished spin covers
+  /// the selection end to end. The tail is a hold, which consumes no source
+  /// footage, so the length is the host's call and the routine still never
+  /// stretches to fill.
   List<MotionSegment> segmentsToFrames(
     int selectionStartFrame,
     int selectionEndFrame,
     double fps,
   ) {
-    if (fps <= 0 ||
-        selectionEndFrame <= selectionStartFrame ||
-        phases.isEmpty) {
-      return const [];
-    }
+    if (fps <= 0 || selectionEndFrame <= selectionStartFrame) return const [];
     final selectionMs = (selectionEndFrame - selectionStartFrame) / fps * 1000;
-    final routineMs = totalDurationMs;
-    if (routineMs <= 0) return const [];
-
-    // Enough repeats to cover the selection. Capped so a mis-set trim (or a
-    // tiny routine on a very long clip) cannot spawn thousands of render
-    // parts; past the cap the tail becomes a hold like before.
-    final repeats = (selectionMs / routineMs).ceil().clamp(1, 40);
-    final repeated = <MotionPhase>[for (var i = 0; i < repeats; i++) ...phases];
+    // The routine is fitted to the selection first, so the spin is as long as
+    // the host trimmed it to. The trailing hold below is only a safety net for
+    // the few frames rounding can leave over.
     final segments = sequenceSegments(
-      copyWith(phases: repeated),
+      stretchedTo(selectionMs.round()),
       selectionStartFrame,
       selectionEndFrame,
       fps,
     );
     if (segments.isEmpty) return segments;
 
-    final clipped = _clipToDuration(segments, selectionMs, fps);
     var endMs = 0.0;
-    for (final segment in clipped) {
+    for (final segment in segments) {
       endMs += segment.durationMs(fps);
     }
     final remainingMs = selectionMs - endMs;
-    if (remainingMs <= 0) return clipped;
+    // Under two frames is rounding, not missing footage; a hold that short would
+    // only add a pointless extra part to the render.
+    if (remainingMs <= 2000 / fps) return segments;
 
-    final last = clipped.last;
+    final last = segments.last;
     final heldFrame = last.hold
         ? last.startFrame
         : last.reverse
         ? last.startFrame
         : last.endFrame - 1;
     return [
-      ...clipped,
+      ...segments,
       MotionSegment(
         reverse: last.reverse,
         startFrame: heldFrame,
@@ -398,61 +394,6 @@ class MotionSequence {
         holdDurationMs: remainingMs.round(),
       ),
     ];
-  }
-
-  /// Cuts [segments] so their output totals at most [limitMs].
-  ///
-  /// A moving leg keeps the frames it plays *first*: the head of a forward leg
-  /// and the high frames of a reverse leg, because a reversal counts down.
-  static List<MotionSegment> _clipToDuration(
-    List<MotionSegment> segments,
-    double limitMs,
-    double fps,
-  ) {
-    var elapsed = 0.0;
-    final out = <MotionSegment>[];
-    for (final segment in segments) {
-      final duration = segment.durationMs(fps);
-      if (elapsed + duration <= limitMs + 0.5) {
-        out.add(segment);
-        elapsed += duration;
-        continue;
-      }
-      final leftMs = limitMs - elapsed;
-      // Less than one frame cannot become a leg, and a hold of zero is a no-op.
-      if (leftMs < 1000 / fps) break;
-      if (segment.hold) {
-        out.add(
-          MotionSegment(
-            reverse: segment.reverse,
-            startFrame: segment.startFrame,
-            endFrame: segment.endFrame,
-            hold: true,
-            holdDurationMs: leftMs.round(),
-          ),
-        );
-      } else {
-        final frames = (leftMs / 1000 * fps)
-            .round()
-            .clamp(1, segment.frames)
-            .toInt();
-        out.add(
-          segment.reverse
-              ? MotionSegment(
-                  reverse: true,
-                  startFrame: segment.endFrame - frames,
-                  endFrame: segment.endFrame,
-                )
-              : MotionSegment(
-                  reverse: false,
-                  startFrame: segment.startFrame,
-                  endFrame: segment.startFrame + frames,
-                ),
-        );
-      }
-      break;
-    }
-    return out;
   }
 
   /// Output timestamps where the routine genuinely reverses direction.
@@ -527,7 +468,7 @@ class MotionSequence {
     for (final phase in phases) {
       if (phase.durationMs < MotionPhase.minDurationMs ||
           phase.durationMs > MotionPhase.maxDurationMs) {
-        return 'Each phase must last between 0.3 and 6 seconds.';
+        return 'Each phase must last between 0.3 and 15 seconds.';
       }
     }
     if (!intensity.isFinite || intensity < 0 || intensity > 1) {

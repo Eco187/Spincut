@@ -75,13 +75,13 @@ void main() {
         MotionPhase(reverse: false, durationMs: MotionPhase.minDurationMs - 1),
         const MotionPhase(reverse: true, durationMs: 1000),
       ]);
-      expect(tooShort.validationError, contains('0.3 and 6 seconds'));
+      expect(tooShort.validationError, contains('0.3 and 15 seconds'));
 
       final tooLong = _sequence([
         MotionPhase(reverse: false, durationMs: MotionPhase.maxDurationMs + 1),
         const MotionPhase(reverse: true, durationMs: 1000),
       ]);
-      expect(tooLong.validationError, contains('0.3 and 6 seconds'));
+      expect(tooLong.validationError, contains('0.3 and 15 seconds'));
     });
 
     test('intensity must stay between 0 and 1', () {
@@ -289,10 +289,22 @@ void main() {
         style: MotionStyle.partyImpact,
       );
 
-      expect(transitionFrameCount(smooth, 30), 5);
-      expect(transitionFrameCount(smooth, 60), 10);
-      expect(transitionFrameCount(party, 30), 7);
-      expect(transitionFrameCount(party, 60), 14);
+      expect(
+        transitionFrameCount(smooth, 30),
+        motionStyleSpec(MotionStyle.smoothFlow).transitionFrames,
+      );
+      expect(
+        transitionFrameCount(smooth, 60),
+        motionStyleSpec(MotionStyle.smoothFlow).transitionFrames * 2,
+      );
+      expect(
+        transitionFrameCount(party, 30),
+        motionStyleSpec(MotionStyle.partyImpact).transitionFrames,
+      );
+      expect(
+        transitionFrameCount(party, 60),
+        motionStyleSpec(MotionStyle.partyImpact).transitionFrames * 2,
+      );
     });
 
     test('never drops below two frames, even at an absurd rate', () {
@@ -301,7 +313,10 @@ void main() {
       );
       expect(transitionFrameCount(smooth, 1), 2);
       // Unknown rate falls back to the raw 30 fps budget.
-      expect(transitionFrameCount(smooth, 0), 5);
+      expect(
+        transitionFrameCount(smooth, 0),
+        motionStyleSpec(MotionStyle.smoothFlow).transitionFrames,
+      );
     });
   });
 
@@ -484,6 +499,9 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 1000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.dynamicPulse),
+        // The selection matches the routine, so nothing is stretched and the
+        // numbers below describe the authored timeline itself.
+        endMs: 4000,
       );
 
       // 10 fps with Pulse's 2-frame ramp at 1.5x: the body is 1.8s and the
@@ -499,6 +517,7 @@ void main() {
           const MotionPhase(reverse: false, durationMs: 500, hold: true),
           const MotionPhase(reverse: true, durationMs: 1000),
         ], style: MotionStyle.dynamicPulse),
+        endMs: 2500,
       );
 
       // The hold adds 500ms of screen time before the reverse leg begins; a
@@ -524,6 +543,7 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 1000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.partyImpact),
+        endMs: 4000,
       );
 
       // The first leg ramps 3 frames at 1.8x before the turn: the body is
@@ -541,6 +561,7 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 1000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.partyImpact),
+        endMs: 4000,
       );
       const info = MediaInfo(frames: 200, fps: 10);
       final args = FfmpegRenderBackend.muxArgumentsFor(
@@ -609,7 +630,7 @@ void main() {
             trimEndMs: endMs,
             sequence: sequence,
           ),
-          frames: endMs ~/ 1000 * 30,
+          frames: (endMs / 1000 * 30).round(),
           fps: 30,
           outputPath: out,
         );
@@ -637,8 +658,8 @@ void main() {
     test(
       'the finished spin covers the whole selection, not just the routine',
       () {
-        // The routine authors ten seconds; the selection is thirty. The pattern
-        // repeats three times, so the output runs the full thirty seconds with
+        // The routine authors ten seconds; the selection is thirty. Phases are
+        // stretched threefold, so the output runs the full thirty seconds with
         // motion instead of stopping at the last phase.
         final parts = partsOf(
           _sequence([
@@ -648,7 +669,8 @@ void main() {
           ]),
         );
 
-        expect(parts, hasLength(12));
+        // F15s, six reverse windows, F3s.
+        expect(parts, hasLength(8));
         final totalMs = parts.fold<int>(
           0,
           (sum, part) => sum + part.durationMs.round(),
@@ -683,6 +705,7 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ]),
+        endMs: 10000,
       );
 
       // F body, R newest window, R older window, F body.
@@ -721,10 +744,11 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.partyImpact),
+        endMs: 10000,
       );
 
-      // Party is a 7-frame budget at 30 fps, spliced as a leading trim.
-      expect(party[2].graph, contains('end_frame=7'));
+      // Party is a 12-frame budget at 30 fps, spliced as a leading trim.
+      expect(party[2].graph, contains('end_frame=12'));
     });
 
     test('party impact adds a snap curve, whip, flash and RGB split', () {
@@ -766,11 +790,13 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.partyImpact),
+        endMs: 10000,
       );
 
-      // Turning into reverse slams in; turning back to forward pulls out.
-      expect(parts[2].graph, contains('1+0.1400*sin('));
-      expect(parts[5].graph, contains('1+0.1400*(1-sin('));
+      // The punch is a hit on the first frame that decays: turning into
+      // reverse slams at full strength, turning back to forward at 75%.
+      expect(parts[2].graph, contains('1+0.2600*pow(1-on/'));
+      expect(parts[5].graph, contains('1+0.1950*pow(1-on/'));
     });
 
     test('a short leg caps the join at a third of its frames', () {
@@ -779,9 +805,10 @@ void main() {
           const MotionPhase(reverse: false, durationMs: 300),
           const MotionPhase(reverse: true, durationMs: 300),
         ], style: MotionStyle.partyImpact),
+        endMs: 600,
       );
 
-      // The reverse leg is only 8 frames, so Party's 7-frame splice would eat
+      // The reverse leg is only 8 frames, so Party's 12-frame splice would eat
       // almost all of it. The cap leaves two.
       expect(parts[2].graph, contains('[ta]trim=start_frame=0:end_frame=2,'));
     });
@@ -793,6 +820,7 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 4000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ], style: MotionStyle.partyImpact),
+        endMs: 10000,
       );
 
       // Party ramps three frames at 1.8x: the tail part runs at fps 17, not 30.
@@ -807,6 +835,7 @@ void main() {
           const MotionPhase(reverse: false, durationMs: 1500, hold: true),
           const MotionPhase(reverse: true, durationMs: 1000),
         ]),
+        endMs: 3500,
       );
 
       final hold = parts[1];
@@ -824,15 +853,15 @@ void main() {
           const MotionPhase(reverse: true, durationMs: 1000),
           const MotionPhase(reverse: false, durationMs: 1000),
         ]),
+        endMs: 2000,
       );
 
-      // Smooth Flow has no ramp: one reverse part, one forward part, then the
-      // hold that covers the rest of the thirty-second selection.
-      expect(parts, hasLength(3));
+      // Smooth Flow has no ramp: one reverse part and one forward part, and
+      // the selection matches the routine so there is no trailing hold.
+      expect(parts, hasLength(2));
       expect(parts[0].graph, isNot(contains('avgblur')));
       expect(parts[0].graph, contains('reverse'));
       expect(parts[1].graph, contains('avgblur'));
-      expect(parts[2].graph, contains('tpad=stop_mode=clone'));
     });
   });
 }

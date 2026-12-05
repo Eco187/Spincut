@@ -720,7 +720,6 @@ class _StyleCard extends StatelessWidget {
     MotionStyle.smoothFlow => Icons.air_rounded,
     MotionStyle.dynamicPulse => Icons.bolt_rounded,
     MotionStyle.partyImpact => Icons.celebration_rounded,
-    MotionStyle.zoomRush => Icons.zoom_in_rounded,
   };
 }
 

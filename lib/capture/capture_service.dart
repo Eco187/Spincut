@@ -67,24 +67,33 @@ class CaptureService {
 
   /// Presets are hints, not guarantees, so walk from the requested quality down
   /// until a controller actually initialises on this sensor.
+  ///
+  /// [fps] is a request, not a promise: CameraX only exposes a high frame rate
+  /// at some resolutions, so a failed open is retried at the same resolution
+  /// without the cap before dropping quality. A phone that cannot do 60 simply
+  /// records at its own rate, which the probe reads back later.
   Future<CameraController> openCamera(
     CameraDescription description, {
     ResolutionPreset preset = ResolutionPreset.veryHigh,
+    int? fps = 60,
   }) async {
     Object? lastError;
 
     for (final candidate in _qualityOrder(preset)) {
-      final controller = CameraController(
-        description,
-        candidate,
-        enableAudio: _includeAudio,
-      );
-      try {
-        await controller.initialize();
-        return controller;
-      } on Object catch (error) {
-        lastError = error;
-        await disposeQuietly(controller);
+      for (final rate in fps == null ? const <int?>[null] : <int?>[fps, null]) {
+        final controller = CameraController(
+          description,
+          candidate,
+          enableAudio: _includeAudio,
+          fps: rate,
+        );
+        try {
+          await controller.initialize();
+          return controller;
+        } on Object catch (error) {
+          lastError = error;
+          await disposeQuietly(controller);
+        }
       }
     }
 
