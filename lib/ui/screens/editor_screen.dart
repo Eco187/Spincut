@@ -130,6 +130,10 @@ class _EditorState extends State<EditorScreen> {
   File? _output;
   VideoPlayerController? _previewController;
 
+  /// The finished spin plays silently by default so the booth's background
+  /// music is never interrupted. The speaker button on the preview unmutes it.
+  bool _previewMuted = true;
+
   /// Ticks so the playhead repaints and so playback wraps at the trim end
   /// instead of running into discarded footage.
   Timer? _playbackTicker;
@@ -180,8 +184,11 @@ class _EditorState extends State<EditorScreen> {
       // leaked behind the new one.
       final stale = _player;
       if (stale != null) unawaited(stale.dispose());
-      final controller = VideoPlayerController.file(File(widget.sourcePath))
-        ..initialize().then((_) {
+      final controller = VideoPlayerController.file(
+        File(widget.sourcePath),
+        // Mix with, never seize, whatever music is already playing.
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      )..initialize().then((_) {
           if (mounted) setState(() {});
         });
 
@@ -472,18 +479,37 @@ class _EditorState extends State<EditorScreen> {
   /// beat behind the next finished render. Nothing here awaits, so the newest
   /// result always wins the preview slot as soon as it lands.
   Future<void> _previewOutput(File output) async {
-    final controller = VideoPlayerController.file(output);
+    _previewMuted = true;
+    final controller = VideoPlayerController.file(
+      output,
+      // Mixing keeps the booth's Bluetooth music alive: this player never
+      // asks for audio focus, so it can never pause another app.
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
     final previous = _previewController;
     _previewController = controller;
     if (previous != null) unawaited(previous.dispose());
-    controller.initialize().then((_) {
-      // Repaint once the surface is ready, unless a newer preview took over.
-      if (mounted && identical(controller, _previewController)) setState(() {});
-    });
+    await controller.initialize();
+    if (!mounted || !identical(controller, _previewController)) {
+      // A newer preview owns the slot; this one never made it to screen.
+      unawaited(controller.dispose());
+      return;
+    }
+    // Silent by default, then the surface is ready to show.
+    await controller.setVolume(_previewMuted ? 0 : 1);
     await controller.setLooping(true);
-    if (!mounted || !identical(controller, _previewController)) return;
+    setState(() {});
     // Start playing as soon as it lands — the point of the spin is to see it.
     unawaited(controller.play());
+  }
+
+  /// Unmutes the finished-spin preview on demand. Because the player mixes
+  /// with other audio instead of taking focus, this never pauses the music the
+  /// booth is already playing.
+  void _togglePreviewMute() {
+    final controller = _previewController;
+    setState(() => _previewMuted = !_previewMuted);
+    unawaited(controller?.setVolume(_previewMuted ? 0 : 1));
   }
 
   /// Records the finished spin against its session and labels it with the
@@ -871,6 +897,19 @@ class _EditorState extends State<EditorScreen> {
                 backgroundColor: Colors.black54,
                 foregroundColor: Colors.white,
               ),
+            ),
+          ),
+          Positioned(
+            right: 12,
+            top: 12,
+            child: IconButton(
+              tooltip: _previewMuted ? 'Hear this spin' : 'Mute preview',
+              onPressed: _togglePreviewMute,
+              icon: Icon(
+                _previewMuted ? Icons.volume_off : Icons.volume_up,
+                color: Colors.white,
+              ),
+              style: IconButton.styleFrom(backgroundColor: Colors.black54),
             ),
           ),
         ],

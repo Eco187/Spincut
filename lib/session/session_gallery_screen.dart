@@ -491,7 +491,11 @@ class _VideoPreviewState extends State<_VideoPreview> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.file(File(widget.path));
+    _controller = VideoPlayerController.file(
+      File(widget.path),
+      // Mix with the booth's music instead of pausing it when tapped.
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
     unawaited(_initialize());
   }
 
